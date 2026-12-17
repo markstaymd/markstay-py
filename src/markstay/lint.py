@@ -2526,6 +2526,10 @@ class _Window:
             )
             for b in self.blocks
         ]
+        # How many free blocks sit directly above each block.
+        self.run = [0] * len(self.blocks)
+        for i in range(1, len(self.blocks)):
+            self.run[i] = 0 if self.owned[i - 1] else self.run[i - 1] + 1
         # How many baseline content blocks have each body hash.
         self.before_hashes: dict[str, int] = {}
         for b in before_blocks:
@@ -2553,6 +2557,46 @@ class _Window:
                     yield self.norms[i]
             i -= 1
 
+    def rules_out(self, block: Block, old: str, q: str, c: str) -> bool:
+        """Whether the lengths alone show that no candidate scores RELOCATED_AT
+        against ``q``. A run of more blocks than the two bodies have characters
+        is not looked over, so ids piled on one block do not each walk a long run;
+        False then, as when undecided. Each body is normalized once for all ids."""
+        if self.run[self.at[id(block)]] > len(q) + len(c):
+            return False
+        return not any(
+            _score_ceiling(q, f) >= RELOCATED_AT for f in self.candidates(block, old)
+        )
+
+
+def _score_floor(q: str, c: str) -> float:
+    """A lower bound on the body score, in linear time. The matcher takes the
+    longest common run first, and that run is at least as long as the common
+    prefix or the common suffix, so M in 2*M/T is at least either one."""
+    if not q or not c:
+        return 0.0
+    n = min(len(q), len(c))
+    pre = next((i for i in range(n) if q[i] != c[i]), n)
+    suf = next((i for i in range(n) if q[-1 - i] != c[-1 - i]), n)
+    return 2.0 * max(pre, suf) / (len(q) + len(c))
+
+
+def _score_ceiling(q: str, c: str) -> float:
+    """An upper bound on the body score from the lengths alone: M is at most the
+    shorter body, and the containment floor (shorter over longer) is never above
+    2 * shorter / (shorter + longer)."""
+    if not q or not c:
+        return 0.0
+    return 2.0 * min(len(q), len(c)) / (len(q) + len(c))
+
+
+def _score_reaches(q: str, c: str, threshold: float) -> bool:
+    """Whether the body score is ``threshold`` or more. The ratio is quadratic in
+    the body length, so it is computed only when neither bound settles it."""
+    if _score_ceiling(q, c) < threshold:
+        return False
+    return _score_floor(q, c) >= threshold or body_score_norm(q, c) >= threshold
+
 
 def _moved_off(old: str, block: Block, window: _Window) -> bool:
     """SPEC.md §11's relocation test for a kept id whose block changed: (1) its
@@ -2566,13 +2610,17 @@ def _moved_off(old: str, block: Block, window: _Window) -> bool:
     between another block and its trailing marker. Each free block sits in the
     run above at most one block, so the scan costs at most the free blocks times
     the most kept ids any one block carries: linear while ids sit one to a block,
-    and quadratic when an edit piles every marker onto one block."""
+    and quadratic when an edit piles every marker onto one block. All three
+    clauses must hold, so the linear checks run first: an ordinary edit to a long
+    list is settled without computing the quadratic ratio."""
     q, c = _match_normalize(old), _match_normalize(block.content)
-    if body_score_norm(q, c) >= RELOCATED_BELOW or c in q:
+    if _score_floor(q, c) >= RELOCATED_BELOW or c in q:
+        return False
+    if window.rules_out(block, old, q, c) or _score_reaches(q, c, RELOCATED_BELOW):
         return False
     hits = 0
     for f in window.candidates(block, old):
-        if body_score_norm(q, f) >= RELOCATED_AT:
+        if _score_reaches(q, f, RELOCATED_AT):
             hits += 1
             if hits > 1:
                 return False

@@ -294,7 +294,7 @@ and finds each document's baseline itself, which is what a hook actually wants.
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/markstaymd/markstay-py
-    rev: v0.16.0
+    rev: v0.16.1
     hooks:
       - id: markstay                  # or markstay-collections, to include table
                                       # rows and list bullets
