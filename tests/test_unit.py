@@ -310,6 +310,116 @@ def test_diff_duplicated():
     assert "DUPLICATED_ID" in codes(M.lint_diff(before, after))
 
 
+def test_diff_names_the_duplication_of_an_id_doubled_in_the_baseline():
+    # The corpus compares codes, not messages, so the wording is pinned here.
+    after = "A.\n<!-- stay:a -->\n"
+    for before in (
+        "A.\n<!-- stay:a -->\n<!-- stay:a -->\n",
+        "A.\n<!-- stay:a -->\n\nB.\n<!-- stay:a -->\n",
+    ):
+        [f] = M.lint_diff(before, after)
+        assert (f.level, f.code, f.id) == ("info", "NEW_ID", "a")
+        assert f.message == (
+            "id a is duplicated in the baseline (carried 2 times), "
+            "so it is not checked for drift or relocation"
+        )
+    [f] = M.lint_diff("A.\n", after)
+    assert f.message == "id a is new (not in the baseline)"
+
+
+def test_diff_says_where_the_baseline_carried_an_id_that_is_new_as_a_block_stay():
+    # The corpus compares codes, not messages, so the wording is pinned here.
+    item, row = "- alpha{}\n- beta\n", "| h |\n|---|\n| a{} |\n"
+    child, stay = " <!-- stay:c1 subhash=sha256:1122 -->", "<!-- stay:c1 -->\n"
+    on_child = "was on a child marker in the baseline"
+    doubled = "is duplicated in the baseline (carried {} times)"
+    for before, after, why in (
+        (item.format(child), item.format("") + stay, on_child),
+        (row.format(child), row.format("") + stay, on_child),
+        (item.format(child * 2), item.format("") + stay, doubled.format(2)),
+        # Both kinds: every marker counts, not just the block ones.
+        (item.format(child) + stay * 2, item.format("") + stay, doubled.format(3)),
+        (
+            stay + "\nA.\n",
+            "A.\n" + stay,
+            "was on a marker attached to no block in the baseline",
+        ),
+    ):
+        for child_blocks in (False, True):
+            findings = M.lint_diff(before, after, child_blocks=child_blocks)
+            [f] = [f for f in findings if f.code != "CHILD_DROPPED"]
+            assert (f.level, f.code, f.id) == ("info", "NEW_ID", "c1")
+            assert f.message == (
+                f"id c1 {why}, so it is not checked for drift or relocation"
+            )
+    # One block stay beside a child marker is a baseline block to test against.
+    both = item.format(child) + stay
+    assert M.lint_diff(both, item.format("") + stay) == []
+
+
+def test_diff_says_a_child_id_the_baseline_carried_elsewhere_is_not_absent_there():
+    item = "- alpha{}\n- beta\n\nA.\n{}"
+    child, stay = " <!-- stay:c1 subhash=sha256:1122 -->", "<!-- stay:c1 -->\n"
+    after = item.format(child, "")
+    for before in (
+        item.format("", stay),
+        item.format("", stay * 2),
+        item.format("", child.strip() + "\n"),
+        stay + "\n" + item.format("", ""),
+    ):
+        findings = M.lint_diff(before, after, child_blocks=True)
+        [f] = [f for f in findings if f.code == "NEW_ID"]
+        assert (f.level, f.id) == ("info", "c1")
+        assert f.message == (
+            "child id c1 was in the baseline, but not on a child block, "
+            "so it is new as a child stay"
+        )
+    [f] = M.lint_diff(item.format("", ""), after, child_blocks=True)
+    assert f.message == "child id c1 is new (not in the baseline)"
+
+
+def test_diff_says_what_still_carries_a_dropped_block_id():
+    # The corpus compares codes, not messages, so the wording is pinned here.
+    item, row = "- alpha{}\n- beta\n", "| h |\n|---|\n| a{} |\n"
+    child, stay = " <!-- stay:c1 subhash=sha256:1122 -->", "<!-- stay:c1 -->\n"
+    on_child = "only a child marker carries it"
+    before = "A.\n" + stay + "\n"
+    for after, what in (
+        (item.format(child), on_child),
+        (row.format(child), on_child),
+        (stay + "\nA.\n", "only a marker attached to no block carries it"),
+        (
+            stay + "\n" + item.format(child),
+            "2 markers carry it, none of them a block stay",
+        ),
+    ):
+        for child_blocks in (False, True):
+            findings = M.lint_diff(before, after, child_blocks=child_blocks)
+            [f] = [f for f in findings if f.code != "NEW_ID"]
+            assert (f.level, f.code, f.id) == ("error", "DROPPED_ID", "c1")
+            assert f.message == (
+                f"id c1 was a block stay in the baseline, but after the edit {what}"
+            )
+    [f] = M.lint_diff(before, "A.\n")
+    assert f.message == "id c1 was in the baseline but is gone after the edit (silent loss)"
+
+
+def test_diff_says_when_a_marker_still_carries_an_unrecovered_child_id():
+    item = "- alpha{}\n- beta\n"
+    child, stay = " <!-- stay:c1 subhash=sha256:1122 -->", "<!-- stay:c1 -->\n"
+    before = item.format(child)
+    for after, why in (
+        ("- beta\n\nB.\n" + stay, "a marker still carries it, but not on a child block"),
+        ("- beta\n  - alpha" + child, "a marker still carries it, but not on a child block"),
+        (stay + "\n- beta\n", "a marker still carries it, but not on a child block"),
+        ("- beta\n", "the item was dropped or its remaining evidence is ambiguous"),
+    ):
+        findings = M.lint_diff(before, after, child_blocks=True)
+        [f] = [f for f in findings if f.code != "NEW_ID"]
+        assert (f.level, f.code, f.id) == ("error", "CHILD_DROPPED", "c1")
+        assert f.message == f"child id c1 could not be recovered after the edit ({why})"
+
+
 def test_diff_new_id_is_info():
     before = "A.\n<!-- stay:a -->\n"
     after = "A.\n<!-- stay:a -->\n\nBrand new block.\n<!-- stay:c -->\n"

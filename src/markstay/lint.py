@@ -147,7 +147,7 @@ def normalize_body(text: str) -> str:
 
     The trailing-whitespace set is ASCII (space, tab, form feed, vertical tab),
     not Python's Unicode ``str.rstrip()``, so a second implementation reproduces
-    the hash exactly without an ICU table (SPEC.md §8; see SPEC_DECISIONS.md)."""
+    the hash exactly without an ICU table (SPEC.md §8)."""
     t = text.replace("\r\n", "\n").replace("\r", "\n")
     lines = [ln.rstrip(" \t\f\v") for ln in t.split("\n")]
     while lines and lines[0] == "":
@@ -2649,6 +2649,15 @@ def lint_diff(
         mid: blks[0] for mid, blks in _id_index(before_blocks).items() if len(blks) == 1
     }
     after = _id_index(after_blocks)
+    # Every baseline marker by id, whatever it sits on: whether it is a child's.
+    before_markers = _stay_marker_ids(before_blocks)
+    carriers: dict[str, list[bool]] = {}
+    for mid, child in before_markers:
+        carriers.setdefault(mid, []).append(child)
+    # The same after the edit: what still carries an id no block stay does.
+    still: dict[str, list[bool]] = {}
+    for mid, child in _stay_marker_ids(after_blocks):
+        still.setdefault(mid, []).append(child)
     findings: list[Finding] = []
 
     gone = [mid for mid in before if mid not in after]
@@ -2668,14 +2677,26 @@ def lint_diff(
                 )
             )
         else:
-            findings.append(
-                Finding(
-                    "error",
-                    "DROPPED_ID",
-                    f"id {mid} was in the baseline but is gone after the edit (silent loss)",
-                    id=mid,
+            # A child or an orphan marker is not a block stay, so the id is
+            # dropped either way, and the message says what still carries it.
+            on = still.get(mid, [])
+            if not on:
+                message = (
+                    f"id {mid} was in the baseline but is gone after the edit "
+                    f"(silent loss)"
                 )
-            )
+            else:
+                if len(on) > 1:
+                    what = f"{len(on)} markers carry it, none of them a block stay"
+                elif on[0]:
+                    what = "only a child marker carries it"
+                else:
+                    what = "only a marker attached to no block carries it"
+                message = (
+                    f"id {mid} was a block stay in the baseline, but after the "
+                    f"edit {what}"
+                )
+            findings.append(Finding("error", "DROPPED_ID", message, id=mid))
 
 
     for mid, blks in after.items():
@@ -2692,11 +2713,21 @@ def lint_diff(
 
     for mid in after:
         if mid not in before:
-            findings.append(
-                Finding(
-                    "info", "NEW_ID", f"id {mid} is new (not in the baseline)", id=mid
-                )
-            )
+            # An id the baseline duplicates is not tested (SPEC.md §11), and one
+            # it carried only on a child or an orphan marker has no baseline
+            # block to test against, so both land here and the message says why.
+            on = carriers.get(mid, [])
+            if not on:
+                message = f"id {mid} is new (not in the baseline)"
+            else:
+                if len(on) > 1:
+                    why = f"is duplicated in the baseline (carried {len(on)} times)"
+                elif on[0]:
+                    why = "was on a child marker in the baseline"
+                else:
+                    why = "was on a marker attached to no block in the baseline"
+                message = f"id {mid} {why}, so it is not checked for drift or relocation"
+            findings.append(Finding("info", "NEW_ID", message, id=mid))
 
     # content-keyed before index, for exact-swap relocation detection
     before_by_content = {}
@@ -2781,7 +2812,12 @@ def lint_diff(
                         "error",
                         "CHILD_DROPPED",
                         f"child id {mid} could not be recovered after the edit "
-                        f"(the item was dropped or its remaining evidence is ambiguous)",
+                        + (
+                            "(a marker still carries it, but not on a child block)"
+                            if mid in still
+                            else "(the item was dropped or its remaining evidence "
+                            "is ambiguous)"
+                        ),
                         id=mid,
                     )
                 )
@@ -2800,7 +2836,10 @@ def lint_diff(
                     Finding(
                         "info",
                         "NEW_ID",
-                        f"child id {mid} is new (not in the baseline)",
+                        f"child id {mid} was in the baseline, but not on a child "
+                        f"block, so it is new as a child stay"
+                        if mid in carriers
+                        else f"child id {mid} is new (not in the baseline)",
                         id=mid,
                     )
                 )
@@ -2813,13 +2852,13 @@ def lint_diff(
     # kind carries it after the edit. Under child identity CHILD_DROPPED already
     # names an id whose item is gone too, so the id is reported once.
     already = {f.id for f in findings if f.code == "CHILD_DROPPED"}
-    before_markers = _stay_marker_ids(before_blocks)
-    counts: dict[str, int] = {}
-    for mid, _ in before_markers:
-        counts[mid] = counts.get(mid, 0) + 1
-    after_ids = {mid for mid, _ in _stay_marker_ids(after_blocks)}
     for mid, child in before_markers:
-        if child and counts[mid] == 1 and mid not in after_ids and mid not in already:
+        if (
+            child
+            and len(carriers[mid]) == 1
+            and mid not in still
+            and mid not in already
+        ):
             findings.append(
                 Finding(
                     "error",

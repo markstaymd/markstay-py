@@ -920,6 +920,19 @@
           "id": "lst"
         }
       ]
+    },
+    {
+      "name": "an-id-doubled-on-one-baseline-block-is-info-and-not-compared",
+      "note": "§11 compares an id exactly one marker carries before the edit. This one sits twice on one baseline block, so the edited text is neither drift nor relocation; the finding's message, which vectors do not compare, names the duplication.",
+      "before": "Alpha content.\n<!-- stay:a -->\n<!-- stay:a -->\n",
+      "after": "Alpha content, now revised.\n<!-- stay:a -->\n",
+      "findings": [
+        {
+          "level": "info",
+          "code": "NEW_ID",
+          "id": "a"
+        }
+      ]
     }
   ]
 }

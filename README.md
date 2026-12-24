@@ -294,7 +294,7 @@ and finds each document's baseline itself, which is what a hook actually wants.
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/markstaymd/markstay-py
-    rev: v0.16.1
+    rev: v0.16.2
     hooks:
       - id: markstay                  # or markstay-collections, to include table
                                       # rows and list bullets
@@ -346,9 +346,9 @@ reported as a move rather than a loss, so reorganising documents does not block.
 ## The conformance corpus (the actual deliverable)
 
 The corpus under [`conformance/`](conformance) is shared with the JavaScript
-reference. **580 core vectors** across two tiers, plus two optional profiles
+reference. **591 core vectors** across two tiers, plus two optional profiles
 this package advertises (34 `rows` and 9 `items` vectors), so its own runner
-reports **623**. The `check`
+reports **634**. The `check`
 category supplies 20 commit-shaped cases with paths, statuses, before/after text,
 expected baseline pairings, findings, move/deletion/tracking-departure notes, and
 scope behavior.
@@ -360,9 +360,9 @@ scope behavior.
 - **`rows/`** , the optional profiles: `rows` (SPEC.md §5.6 table-row identity)
   and `items` (SPEC.md §5.5 list-item recovery, §9.2 tier 0, and the §5.3 write refusal per
   item). §16 keeps child segmentation optional, so a conforming runner MAY
-  decline them; the JavaScript and Rust references do, and run the 580 core
+  decline them; the JavaScript and Rust references do, and run the 591 core
   vectors alone. This package implements §5.5 and §5.6, so it advertises both
-  and runs all 623.
+  and runs all 634.
   A runner that meets a profile it has never heard of fails rather than skipping
   it, which is what stops a new category going missing quietly.
 

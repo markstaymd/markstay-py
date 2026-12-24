@@ -53,7 +53,7 @@ def window_suffix(text: str) -> str:
     return text[:CONTEXT_CHARS]
 
 # §9 matching normalization is pinned to ASCII for exact cross-implementation
-# agreement (SPEC.md §9, SPEC_DECISIONS.md): lowercase only ASCII A-Z and collapse
+# agreement (SPEC.md §9): lowercase only ASCII A-Z and collapse
 # only ASCII whitespace. Non-ASCII characters pass through unchanged and identical
 # in every implementation. Recovery is evidence, not identity (§2.1), so an
 # ASCII-only fold is sufficient and avoids the Unicode casefold / `\s` divergences

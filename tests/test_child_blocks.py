@@ -1,4 +1,4 @@
-"""Experimental direct list-item identity (PLAN_SUBBLOCK_IDENTITY.md, phase 1)."""
+"""Experimental direct list-item identity (SPEC.md §5.5, §9.2)."""
 
 from __future__ import annotations
 

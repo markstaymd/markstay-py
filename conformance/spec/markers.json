@@ -456,6 +456,126 @@
           "malformed": false
         }
       ]
+    },
+    {
+      "name": "a-complete-html-body-closed-by-a-bang-is-not-a-marker",
+      "note": "§4: only `-->` completes the `html-marker` production. The body before `--!>` is a full grammar match, so nothing but the close rejects it.",
+      "text": "Para.\n<!-- stay:bang hash=sha256:beef --!>\n<!-- stay:last hash=sha256:abcd -->",
+      "markers": [
+        {
+          "id": "last",
+          "hash": "abcd",
+          "raw": "<!-- stay:last hash=sha256:abcd -->",
+          "syntax": "html",
+          "line": 3,
+          "malformed": false
+        }
+      ]
+    },
+    {
+      "name": "a-complete-mdx-body-closed-by-a-star-slash-without-a-brace-is-not-a-marker",
+      "note": "§4: only a `*/` immediately followed by `}` completes `mdx-marker`. The body is a full grammar match and the brace is one space late.",
+      "text": "Para.\n{/* stay:late hash=sha256:beef */ }\n{/* stay:last hash=sha256:abcd */}",
+      "markers": [
+        {
+          "id": "last",
+          "hash": "abcd",
+          "raw": "{/* stay:last hash=sha256:abcd */}",
+          "syntax": "mdx",
+          "line": 3,
+          "malformed": false
+        }
+      ]
+    },
+    {
+      "name": "an-mdx-marker-after-an-ordinary-html-comment",
+      "note": "§4's grammar: an opener with no `stay:` after it starts no marker, so it has no body to reach over the next opener.",
+      "text": "Para.\n<!-- an ordinary comment -->\n{/* stay:after hash=sha256:abcd */}",
+      "markers": [
+        {
+          "id": "after",
+          "hash": "abcd",
+          "raw": "{/* stay:after hash=sha256:abcd */}",
+          "syntax": "mdx",
+          "line": 3,
+          "malformed": false
+        }
+      ]
+    },
+    {
+      "name": "an-html-marker-after-an-ordinary-mdx-comment",
+      "note": "The same, in the other host order.",
+      "text": "Para.\n{/* an ordinary comment */}\n<!-- stay:after hash=sha256:abcd -->",
+      "markers": [
+        {
+          "id": "after",
+          "hash": "abcd",
+          "raw": "<!-- stay:after hash=sha256:abcd -->",
+          "syntax": "html",
+          "line": 3,
+          "malformed": false
+        }
+      ]
+    },
+    {
+      "name": "an-mdx-marker-after-an-unclosed-ordinary-html-comment",
+      "note": "§4's grammar: an opener with no `stay:` after it starts no marker, whether or not its host ever closes.",
+      "text": "Para.\n<!-- an ordinary comment, never closed\n{/* stay:after hash=sha256:abcd */}",
+      "markers": [
+        {
+          "id": "after",
+          "hash": "abcd",
+          "raw": "{/* stay:after hash=sha256:abcd */}",
+          "syntax": "mdx",
+          "line": 3,
+          "malformed": false
+        }
+      ]
+    },
+    {
+      "name": "an-html-marker-after-an-unclosed-ordinary-mdx-comment",
+      "note": "The same, in the other host order.",
+      "text": "Para.\n{/* an ordinary comment, never closed\n<!-- stay:after hash=sha256:abcd -->",
+      "markers": [
+        {
+          "id": "after",
+          "hash": "abcd",
+          "raw": "<!-- stay:after hash=sha256:abcd -->",
+          "syntax": "html",
+          "line": 3,
+          "malformed": false
+        }
+      ]
+    },
+    {
+      "name": "an-mdx-marker-after-an-unclosed-html-stay-opener",
+      "note": "§4: a `stay:` opener whose host has no close anywhere is no marker, and the scan goes on past it.",
+      "text": "Para.\n<!-- stay:open hash=sha256:beef\n{/* stay:after hash=sha256:abcd */}",
+      "markers": [
+        {
+          "id": "after",
+          "hash": "abcd",
+          "raw": "{/* stay:after hash=sha256:abcd */}",
+          "syntax": "mdx",
+          "line": 3,
+          "malformed": false
+        }
+      ]
+    },
+    {
+      "name": "an-html-marker-after-an-unclosed-mdx-stay-opener",
+      "note": "The same, in the other host order.",
+      "text": "Para.\n{/* stay:open hash=sha256:beef\n<!-- stay:after hash=sha256:abcd -->",
+      "markers": [
+        {
+          "id": "after",
+          "hash": "abcd",
+          "raw": "<!-- stay:after hash=sha256:abcd -->",
+          "syntax": "html",
+          "line": 3,
+          "malformed": false
+        }
+      ]
     }
   ]
 }

@@ -165,6 +165,32 @@
         }
       ],
       "treeFindings": []
+    },
+    {
+      "name": "a-key-first-html-comment-closed-by-a-bang-is-still-reported",
+      "note": "§4: the close decides whether a body is a marker, and that boundary \"does not cancel the required malformed-marker diagnostic\": the comment still has no id.",
+      "doc": "Para.\n<!-- stay:hash=sha256:abcd --!>\n",
+      "findings": [
+        {
+          "level": "error",
+          "code": "MALFORMED_MARKER",
+          "id": null,
+          "line": 2
+        }
+      ]
+    },
+    {
+      "name": "a-key-first-mdx-comment-closed-without-a-brace-is-still-reported",
+      "note": "§4, the same rule for a `*/` not immediately followed by `}`.",
+      "doc": "Para.\n{/* stay:hash=sha256:abcd */ }\n",
+      "findings": [
+        {
+          "level": "error",
+          "code": "MALFORMED_MARKER",
+          "id": null,
+          "line": 2
+        }
+      ]
     }
   ]
 }

@@ -100,7 +100,7 @@ from .preserve import (
 )
 from .staged import CommitEntry, StagedCheck, check_entries
 
-__version__ = "0.16.1"
+__version__ = "0.16.2"
 
 __all__ = [
     "__version__",
