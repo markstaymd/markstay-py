@@ -933,6 +933,33 @@
           "id": "a"
         }
       ]
+    },
+    {
+      "name": "a-byte-order-mark-added-is-no-change",
+      "note": "SPEC.md §5.7 (v1.13): a document and the same document with one mark in front have the same blocks.",
+      "before": "First block.\n<!-- stay:a -->\n\nSecond block.\n<!-- stay:b -->\n",
+      "after": "\ufeffFirst block.\n<!-- stay:a -->\n\nSecond block.\n<!-- stay:b -->\n",
+      "findings": []
+    },
+    {
+      "name": "a-byte-order-mark-removed-is-no-change",
+      "note": "SPEC.md §5.7 (v1.13): the same comparison the other way round.",
+      "before": "\ufeffFirst block.\n<!-- stay:a -->\n\nSecond block.\n<!-- stay:b -->\n",
+      "after": "First block.\n<!-- stay:a -->\n\nSecond block.\n<!-- stay:b -->\n",
+      "findings": []
+    },
+    {
+      "name": "a-byte-order-mark-added-while-a-stay-on-line-1-is-adopted-is-kept",
+      "note": "SPEC.md §5.7 (v1.13): §16's in-place adoption test compares the two versions of the list after the mark, so adding one in the same edit neither moves the stay nor changes its block.",
+      "before": "- alpha <!-- stay:i1 -->\n- beta\n",
+      "after": "\ufeff- alpha <!-- stay:i1 subhash=sha256:1122 -->\n- beta\n",
+      "findings": [
+        {
+          "level": "warn",
+          "code": "ADOPTED_ID",
+          "id": "i1"
+        }
+      ]
     }
   ]
 }

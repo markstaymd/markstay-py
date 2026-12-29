@@ -9,6 +9,10 @@ default path is gated by the shared conformance corpus.
 Every operation is idempotent in the obvious sense: stamping an already-stamped
 document is a no-op, restamping an undrifted document is a no-op, and repairing a
 document with no duplicates is a no-op.
+
+The three operations set a leading byte-order mark aside on the way in and put it
+back on the way out (SPEC.md §5.7). Everything they call works on the text after
+it, through the underscored functions of `lint`, so a second mark stays text.
 """
 
 from __future__ import annotations
@@ -24,12 +28,13 @@ from .id import ID_CHARSET, mint_id
 from .lint import (
     Marker,
     _blank_frontmatter,
+    _code_lines,
+    _fence_state,
+    _parse_document,
+    _split_byte_order_mark,
     body_hash,
-    code_lines,
-    fence_state,
     find_markers,
     frontmatter_write_refusal,
-    parse_document,
     rewrite_markers,
     segment_blank_line,
     segment_commonmark,
@@ -391,7 +396,7 @@ def _active_records(text: str) -> list[_lint._MarkerRecord]:
     relocation whose only crime is moving bytes past one.
     """
     blanked = _blank_frontmatter(text)
-    code = code_lines(blanked)
+    code = _code_lines(blanked)
     metadata = _metadata_lines(text)
     return [
         record
@@ -733,7 +738,7 @@ class _WriteSnapshot:
         offsets = _line_offsets(text)
         self.starts = [
             offsets[block.line - 1]
-            for block in parse_document(text, mode=mode, child_blocks=True)
+            for block in _parse_document(text, mode=mode, child_blocks=True)
             if block.index >= 0
         ]
         self.refused_rows: set[int] = set()
@@ -798,7 +803,7 @@ def _probe_legacy_row_suffix(
         chunks = _segments_for_mode(work, mode)
         blocks = {
             block.line: block
-            for block in parse_document(work, mode=mode, child_blocks=True)
+            for block in _parse_document(work, mode=mode, child_blocks=True)
             if block.index >= 0
         }
         lines = work.split("\n")
@@ -844,7 +849,7 @@ def _probe_legacy_row_suffix(
             )
             if probe is None:
                 return None, declined
-            probe_parsed = parse_document(probe, mode=mode, child_blocks=True)
+            probe_parsed = _parse_document(probe, mode=mode, child_blocks=True)
             probe_offsets = _line_offsets(probe)
             candidate = next(
                 (
@@ -918,7 +923,7 @@ def _prepare_row_containers(
     if work is None:
         return None, [], declined
     for _ in range(len(work.split("\n")) + 1):
-        parsed = parse_document(work, mode=mode, child_blocks=True)
+        parsed = _parse_document(work, mode=mode, child_blocks=True)
         targets = [
             block
             for block in parsed
@@ -1026,7 +1031,7 @@ def _prepare_row_containers(
             )
             if probe is None:
                 return None, [], declined
-            probe_parsed = parse_document(probe, mode=mode, child_blocks=True)
+            probe_parsed = _parse_document(probe, mode=mode, child_blocks=True)
             probe_offsets = _line_offsets(probe)
             target_rows = [
                 child.content for child in target.children if child.kind == "row"
@@ -1223,7 +1228,7 @@ def _outside_markers(text: str, syntax: str = "html") -> str:
     backslash in front of a masked marker is still the last byte of what precedes
     it.
     """
-    code = code_lines(_blank_frontmatter(text))
+    code = _code_lines(_blank_frontmatter(text))
     out = list(text)
     for record in _lint._scan_marker_records(text):
         if not _lint.marker_outside_code(record.marker, code):
@@ -1343,7 +1348,7 @@ def _inert_code_spans(text: str) -> str:
     already make, and every recovered position is a list child.
     """
     out = list(text)
-    for start, end in _code_spans(text, code_lines(text)):
+    for start, end in _code_spans(text, _code_lines(text)):
         for at in range(start, end):
             out[at] = " "
     return "".join(out)
@@ -1477,7 +1482,7 @@ def _row_carrier_available(
     relocation as soon as some other block in the document takes a stay.
     """
     lines = probe.split("\n")
-    code = code_lines(_blank_frontmatter(probe))
+    code = _code_lines(_blank_frontmatter(probe))
     for child in block.children:
         if child.kind != "row" or child.markers:
             continue
@@ -1522,7 +1527,32 @@ def stamp(
     with ``text`` and ``minted`` ``[{"id", "line"}]``. Successful output,
     including a successful no-op, is LF-normalized. A transactional row-write
     refusal instead returns the original input byte-for-byte, including CRLF.
+
+    A leading byte-order mark stays the first character of the output and is in no
+    block's hash (SPEC.md §5.7).
     """
+    mark, text = _split_byte_order_mark(md)
+    result = _stamp(
+        text, syntax, hash, hash_length, new_id, length, alphabet, random, mode,
+        child_blocks,
+    )
+    result.text = mark + result.text
+    return result
+
+
+def _stamp(
+    md: str,
+    syntax: str,
+    hash: bool,
+    hash_length: int,
+    new_id: Callable[[], str] | None,
+    length: int | None,
+    alphabet: str | None,
+    random: Callable[[int], bytes] | None,
+    mode: str,
+    child_blocks: bool,
+) -> StampResult:
+    """:func:`stamp` for text whose byte-order mark is already set aside."""
     if child_blocks and not hash:
         raise ValueError("stamp: child_blocks requires subhash evidence")
 
@@ -1551,7 +1581,7 @@ def stamp(
     # marker appended after a line a fence is still open on lands *inside the
     # listing*, which is how this project's own §4 grammar block acquired a real
     # marker in the middle of its ABNF.
-    code, fence_open_after = fence_state(_blank_frontmatter(norm))
+    code, fence_open_after = _fence_state(_blank_frontmatter(norm))
 
     # Existing ids across the whole document, so a minted id can't collide. The
     # raw scan is deliberate: an id shown in a fenced example is not an id, but
@@ -1565,7 +1595,7 @@ def stamp(
     current: dict | None = None
     parsed_blocks = {
         b.line: b
-        for b in parse_document(norm, mode=mode, child_blocks=child_blocks)
+        for b in _parse_document(norm, mode=mode, child_blocks=child_blocks)
         if b.index >= 0
     }
     for start, chunk in _segments_for_mode(norm, mode):
@@ -1805,7 +1835,7 @@ def stamp(
     if child_blocks and (row_inline or norm != original_norm):
         proposed_blocks = [
             block
-            for block in parse_document(proposal, mode=mode, child_blocks=True)
+            for block in _parse_document(proposal, mode=mode, child_blocks=True)
             if block.index >= 0
         ]
         for child_id, kind in expected_children:
@@ -1875,14 +1905,31 @@ def restamp(
     ``mode`` selects the same block segmenter accepted by :func:`stamp`.
     ``hash_length=None`` preserves each marker's stored precision. Returns a
     :class:`RestampResult` with ``text`` (LF-normalized) and ``refreshed`` ids.
+
+    A leading byte-order mark stays the first character of the output and is in no
+    block's hash (SPEC.md §5.7).
     """
+    mark, text = _split_byte_order_mark(md)
+    result = _restamp(text, hash_length, add_missing, mode, child_blocks)
+    result.text = mark + result.text
+    return result
+
+
+def _restamp(
+    md: str,
+    hash_length: int | None,
+    add_missing: bool,
+    mode: str,
+    child_blocks: bool,
+) -> RestampResult:
+    """:func:`restamp` for text whose byte-order mark is already set aside."""
     norm = md.replace("\r\n", "\n").replace("\r", "\n")
 
     # id -> the block body it identifies (first occurrence wins; a duplicate id is
     # a separate lint error and is left for repair_duplicates).
     content_by_id: dict[str, str] = {}
     child_content_by_id: dict[str, str] = {}
-    for b in parse_document(norm, mode=mode, child_blocks=child_blocks):
+    for b in _parse_document(norm, mode=mode, child_blocks=child_blocks):
         if b.index < 0:
             continue
         for mk in b.markers:
@@ -1974,7 +2021,7 @@ def restamp(
     # rewriting its `hash=` to the digest of the fence around it is the defect
     # that opened the rule.
     return RestampResult(
-        text=rewrite_markers(norm, transform, code_lines(_blank_frontmatter(norm))),
+        text=rewrite_markers(norm, transform, _code_lines(_blank_frontmatter(norm))),
         refreshed=refreshed,
     )
 
@@ -1996,9 +2043,30 @@ def repair_duplicates(
     ``mode`` selects the same block segmenter accepted by :func:`stamp`. Returns
     a :class:`RepairResult` with ``text`` (LF-normalized) and ``renamed``
     ``[{"from", "to"}]``.
+
+    A leading byte-order mark stays the first character of the output and is in no
+    block's hash (SPEC.md §5.7).
     """
+    mark, text = _split_byte_order_mark(md)
+    result = _repair_duplicates(
+        text, new_id, length, alphabet, random, mode, child_blocks
+    )
+    result.text = mark + result.text
+    return result
+
+
+def _repair_duplicates(
+    md: str,
+    new_id: Callable[[], str] | None,
+    length: int | None,
+    alphabet: str | None,
+    random: Callable[[int], bytes] | None,
+    mode: str,
+    child_blocks: bool,
+) -> RepairResult:
+    """:func:`repair_duplicates` for text whose byte-order mark is already set aside."""
     norm = md.replace("\r\n", "\n").replace("\r", "\n")
-    blocks = parse_document(norm, mode=mode, child_blocks=child_blocks)
+    blocks = _parse_document(norm, mode=mode, child_blocks=child_blocks)
 
     used: set[str] = set()
     count: dict[str, int] = {}  # id -> number of marker occurrences carrying it
@@ -2061,7 +2129,7 @@ def repair_duplicates(
         return _apply_marker_edits(raw, edits) if edits else None
 
     return RepairResult(
-        text=rewrite_markers(norm, transform, code_lines(_blank_frontmatter(norm))),
+        text=rewrite_markers(norm, transform, _code_lines(_blank_frontmatter(norm))),
         renamed=renamed,
         cleaned=cleaned,
     )

@@ -12,6 +12,8 @@ naturally and the two ecosystems converge:
     markstay resolve --before OLD.md NEW  explain attachment or detachment (§9)
     markstay check-staged [FILE...]       the same diff against the staged commit,
                                           for a pre-commit hook (§11)
+    markstay history FILE ID              one stay's text, commit by commit, from git
+    markstay history FILE ID --since TEXT what changed since TEXT first appeared there
     markstay stamp   FILE... [-w]         mint ids for unmarked blocks (§6)
     markstay restamp FILE... [-w]         refresh drifted hashes (§8)
     markstay repair  FILE... [-w]         mint fresh ids for duplicate ids (§7)
@@ -383,6 +385,28 @@ def _cmd_resolve(args, ap) -> int:
     return 0
 
 
+def _cmd_history(args, ap) -> int:
+    from . import history as H
+
+    if args.since is not None and (args.from_hash or args.to_hash):
+        ap.error("--since cannot be combined with --from or --to")
+    if args.to_hash and not args.from_hash:
+        ap.error("--to needs --from")
+    mode = "commonmark" if args.commonmark else "blank-line"
+    try:
+        text = H.report(
+            H.history(args.file, args.id, mode=mode),
+            since_text=args.since,
+            from_hash=args.from_hash,
+            to_hash=args.to_hash,
+        )
+    except H.HistoryError as exc:
+        print(f"error: {H.plain(str(exc))}", file=sys.stderr)
+        return 2
+    print(text)
+    return 0
+
+
 def _run_write(verb: str, args, ap, op) -> int:
     """Shared driver for the write verbs: run ``op(text) -> (text, note)`` per
     file, then either emit to stdout or edit in place."""
@@ -711,6 +735,30 @@ def build_parser() -> argparse.ArgumentParser:
     p_wt.add_argument("--commonmark", action="store_true", help=commonmark_help)
     p_wt.add_argument("--child-blocks", action="store_true", help=child_help)
     p_wt.set_defaults(func=_cmd_check_staged, worktree=True)
+
+    p_history = sub.add_parser(
+        "history",
+        help="show how one stay's text changed, commit by commit, from git (read-only)",
+    )
+    p_history.add_argument("file", metavar="FILE", help="a file that holds or held the id")
+    p_history.add_argument("id", metavar="ID", help="the stay id")
+    p_history.add_argument(
+        "--since",
+        metavar="TEXT",
+        help="show what changed since TEXT, as first written, appeared under the id",
+    )
+    p_history.add_argument(
+        "--from", dest="from_hash", metavar="HASH", help="compare from this version"
+    )
+    p_history.add_argument(
+        "--to", dest="to_hash", metavar="HASH", help="to this version (default: the newest)"
+    )
+    p_history.add_argument(
+        "--commonmark",
+        action="store_true",
+        help=commonmark_help + "; most list items need it",
+    )
+    p_history.set_defaults(func=_cmd_history)
 
     p_stamp = sub.add_parser("stamp", help="mint ids for unmarked blocks (§6)")
     p_stamp.add_argument("files", nargs="+", metavar="FILE")

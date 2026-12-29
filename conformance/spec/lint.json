@@ -191,6 +191,19 @@
           "line": 2
         }
       ]
+    },
+    {
+      "name": "byte-order-mark-only-one-is-set-aside",
+      "note": "SPEC.md §5.7 (v1.13): only one mark is set aside, and the second is hashed as text. The stored hash is of the body with the second mark and without the first, so there is no drift. The id repeated on line 6 is found only by a reader that does not take line 1 for a fence.",
+      "doc": "\ufeff\ufeff```\nText.\n<!-- stay:x hash=sha256:83843e2905c8 -->\n\nMore.\n<!-- stay:x -->\n",
+      "findings": [
+        {
+          "level": "error",
+          "code": "DUPLICATE_ID",
+          "id": "x",
+          "line": 6
+        }
+      ]
     }
   ]
 }

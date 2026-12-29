@@ -1006,6 +1006,36 @@
           "score": 0.8961538461538462
         }
       }
+    },
+    {
+      "name": "a-byte-order-mark-added-commits-at-the-hash-tier",
+      "note": "SPEC.md §5.7 (v1.13): the mark is in no body, so adding one while the marker goes leaves the block to tier 2's hash and not to the quote.",
+      "before": "First paragraph here.\n<!-- stay:p1 -->\n\nSecond paragraph here.\n",
+      "after": "\ufeffFirst paragraph here.\n\nSecond paragraph here.\n",
+      "threshold": 0.5,
+      "margin": 0.05,
+      "resolutions": {
+        "p1": {
+          "method": "hash",
+          "target": 0,
+          "score": 1.0
+        }
+      }
+    },
+    {
+      "name": "a-byte-order-mark-removed-commits-at-the-hash-tier",
+      "note": "SPEC.md §5.7 (v1.13): the same recovery with the mark on the baseline.",
+      "before": "\ufeffFirst paragraph here.\n<!-- stay:p1 -->\n\nSecond paragraph here.\n",
+      "after": "First paragraph here.\n\nSecond paragraph here.\n",
+      "threshold": 0.5,
+      "margin": 0.05,
+      "resolutions": {
+        "p1": {
+          "method": "hash",
+          "target": 0,
+          "score": 1.0
+        }
+      }
     }
   ]
 }

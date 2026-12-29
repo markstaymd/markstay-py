@@ -586,6 +586,25 @@ class _MarkerRangeIndex:
         return "".join(out)
 
 
+# --- a leading byte-order mark (SPEC.md §5.7, v1.13) -----------------------
+
+_BYTE_ORDER_MARK = "\ufeff"
+
+
+def _split_byte_order_mark(text: str) -> tuple[str, str]:
+    """``(mark, rest)``: the one U+FEFF that opens a document, or ``""``, and the
+    document without it (SPEC.md §5.7).
+
+    Called once per document, by the function that was handed it: the public ones, and
+    :func:`_adoption_view`, which takes a document too.
+    Everything below takes ``rest`` and reads a U+FEFF at its start as the ordinary
+    text it then is, so a document opening with two marks loses one. Nothing below may
+    call back up to a function that splits, which would set the second mark aside."""
+    if text.startswith(_BYTE_ORDER_MARK):
+        return text[:1], text[1:]
+    return "", text
+
+
 # --- fenced code blocks (SPEC.md §3.3, v1.5) ------------------------------
 
 # An opening fence may carry an info string; a *closing* fence may not, and a
@@ -625,7 +644,17 @@ def fence_state(text: str) -> tuple[set[int], set[int]]:
     The fence lines themselves are inside the block, deliberately rather than as
     an edge case: a marker-shaped string can sit in an opening fence's info
     string, where before §3.3 it was read as a marker and bound to whatever block
-    preceded it."""
+    preceded it.
+
+    ``text`` is a document: a leading byte-order mark is set aside first (SPEC.md
+    §5.7), so it does not hide a fence on line 1. A caller passing a slice whose
+    own first character is U+FEFF has it set aside too, though inside the document
+    it was text."""
+    return _fence_state(_split_byte_order_mark(text)[1])
+
+
+def _fence_state(text: str) -> tuple[set[int], set[int]]:
+    """:func:`fence_state` for text whose byte-order mark is already set aside."""
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     inside: set[int] = set()
     open_after: set[int] = set()
@@ -848,9 +877,7 @@ def _inline_code_spans(text: str, fence: set[int]) -> dict[int, list[tuple[int, 
         start = offset
         offset += len(line) + 1
         blank = line.strip(" \t") == ""
-        # A byte-order mark opening the document is no text to a renderer that
-        # strips it, as pandoc does, so it must not hide an HTML block opener.
-        content = line[1:] if number == 1 and line.startswith("\ufeff") else line
+        content = line
         while (prefix := _SPAN_CONTAINER_RE.match(content)) and prefix.end() > 0:
             content = content[prefix.end():]
         content = content.lstrip(" \t")
@@ -929,8 +956,21 @@ def code_lines(text: str) -> "CodeMask":
     """The 1-based line numbers inside a fenced code block (SPEC.md §3.3), as a
     :class:`CodeMask` that also carries the closed inline code spans of §3.5.
     Text in either is content: a marker-shaped string there identifies no block,
-    is hashed with the body (§8), and does not make its block stamped."""
-    fence = fence_state(text)[0]
+    is hashed with the body (§8), and does not make its block stamped.
+
+    ``text`` is a document: a leading byte-order mark is set aside first (SPEC.md
+    §5.7). Columns still index ``text`` as it was passed, so on line 1 they count
+    the mark, as :func:`find_markers` over the same text does."""
+    mark, text = _split_byte_order_mark(text)
+    code = _code_lines(text)
+    if mark and 1 in code.spans:
+        code.spans[1] = [(start + 1, end + 1) for start, end in code.spans[1]]
+    return code
+
+
+def _code_lines(text: str) -> "CodeMask":
+    """:func:`code_lines` for text whose byte-order mark is already set aside."""
+    fence = _fence_state(text)[0]
     return CodeMask(fence, _inline_code_spans(text, fence))
 
 
@@ -1084,7 +1124,8 @@ def _blank_frontmatter(text: str) -> str:
     recognition, unchanged.
 
     Lines are replaced one-for-one with empty lines, so every line number the caller
-    reports is unchanged."""
+    reports is unchanged. ``text`` has its byte-order mark set aside already (§5.7), so
+    line 1 is the document's first line of text."""
     lines = text.split("\n")
     if not lines or not _FRONTMATTER_OPEN_RE.match(lines[0]):
         return text
@@ -1101,7 +1142,8 @@ def _blank_frontmatter(text: str) -> str:
 
 def frontmatter_write_refusal(text: str) -> int | None:
     """The last line of a leading span a writer must not write into (SPEC.md §5.3,
-    v1.11), or ``None``. ``text`` is LF-normalized.
+    v1.11), or ``None``. ``text`` is LF-normalized, with a leading byte-order mark already
+    set aside (§5.7).
 
     The span is one :func:`_blank_frontmatter` rejects, so readers segment it as
     ordinary Markdown, and rejects **only** on condition 3 for a blank line: line 1
@@ -1140,7 +1182,10 @@ def frontmatter_write_refusal(text: str) -> int | None:
 def segment_blank_line(text: str) -> list[tuple[int, str]]:
     """Baseline segmenter (SPEC.md §5): a block is a maximal run of non-blank
     lines bounded by blank lines or the document edges. Dependency-free. Returns
-    (start_line_1based, chunk_text) spans in document order."""
+    (start_line_1based, chunk_text) spans in document order.
+
+    ``text`` is LF-normalized, with a leading byte-order mark set aside (§5.7) and
+    frontmatter blanked (§5.3). A U+FEFF at its start is text here."""
     chunks: list[tuple[int, str]] = []
     cur, start = [], None
     for idx, ln in enumerate(text.split("\n")):
@@ -1157,29 +1202,87 @@ def segment_blank_line(text: str) -> list[tuple[int, str]]:
     return chunks
 
 
+def _definition_runs(
+    text: str, nodes: list[tuple[int, int]], env: dict
+) -> list[tuple[int, int]]:
+    """The definition runs of one parsed document (SPEC.md §5.2, v1.13), as 0-based
+    ``[start, end)`` line spans in document order.
+
+    A CommonMark parser consumes a link reference definition and emits no node for it,
+    but it is content. A run is a maximal sequence of top-level definitions in which each
+    starts on the line after the one before ends, or has only marker lines in between.
+
+    ``nodes`` are the spans of the top-level nodes, in document order, and ``env`` is the
+    environment of the same parse. The parser files a definition whose label is already
+    taken under ``duplicate_refs``, and one inside a container beside the rest, so the
+    first are read as well and the second, which a node covers, are left out."""
+    found = [*env.get("references", {}).values(), *env.get("duplicate_refs", ())]
+    starts = [start for start, _ in nodes]
+    marker_lines: set[int] | None = None
+    runs: list[tuple[int, int]] = []
+    for start, end in sorted(tuple(definition["map"]) for definition in found):
+        above = bisect.bisect_right(starts, start) - 1
+        if above >= 0 and start < nodes[above][1]:
+            continue
+        joins = bool(runs) and start == runs[-1][1]
+        if runs and not joins:
+            if marker_lines is None:
+                marker_lines = _content_lines(text)[1]
+            joins = all(line in marker_lines for line in range(runs[-1][1], start))
+        if joins:
+            runs[-1] = (runs[-1][0], end)
+        else:
+            runs.append((start, end))
+    return runs
+
+
+def _commonmark_blocks(text: str) -> list[tuple[int, int]]:
+    """The §5.2 blocks of ``text`` before markers fold in, as 0-based ``[start, end)``
+    line spans in document order: the top-level nodes of the CommonMark tree, with each
+    definition run as one block and the nodes of the markers inside a run gone into it."""
+    from markdown_it import MarkdownIt  # lazy: optional extra, see SPEC.md §5.2
+
+    env: dict = {}
+    # Top-level block tokens carry a source line `map`; container openers (nesting=1)
+    # span the whole container, self-contained tokens (nesting=0) span themselves. Skip
+    # close tokens (nesting<0) and nested children (level>0) so each block contributes
+    # exactly one span. The `commonmark` preset already enables HTML blocks, which §5.4
+    # needs and which passing `html` again would only appear to add.
+    nodes = [
+        (token.map[0], token.map[1])
+        for token in MarkdownIt("commonmark").parse(text, env)
+        if token.level == 0 and token.nesting >= 0 and token.map is not None
+    ]
+    runs = _definition_runs(text, nodes, env)
+    if not runs:
+        return nodes
+    starts = [start for start, _ in runs]
+
+    def inside_a_run(node: tuple[int, int]) -> bool:
+        above = bisect.bisect_right(starts, node[0]) - 1
+        return above >= 0 and node[0] < runs[above][1]
+
+    return sorted([node for node in nodes if not inside_a_run(node)] + runs)
+
+
 def segment_commonmark(text: str) -> list[tuple[int, str]]:
     """CommonMark-tree segmenter (SPEC.md §5.2, v1.1): a block is a node of the
     CommonMark block tree, so a loose list, a fence with internal blank lines, or
     a blockquote with internal blank lines is one span regardless of the blank
-    lines inside it. A marker on its own line is its own (html_block) span, which
-    the caller folds into the preceding content block exactly as it folds a
-    blank-line marker-only chunk, so the attach layer above is identical.
+    lines inside it. A run of link reference definitions, for which the tree has no
+    node, is a block too (v1.13). A marker on its own line is its own (html_block)
+    span, which the caller folds into the preceding content block exactly as it folds
+    a blank-line marker-only chunk, so the attach layer above is identical.
 
     markdown-it-py is imported lazily so the default blank-line path keeps the
-    core dependency-free; CommonMark mode is the optional ``commonmark`` extra."""
-    from markdown_it import MarkdownIt  # lazy: optional extra, see SPEC.md §5.2
+    core dependency-free; CommonMark mode is the optional ``commonmark`` extra.
 
+    ``text`` is what the blank-line segmenter takes, a U+FEFF at its start being text."""
     lines = text.split("\n")
-    chunks: list[tuple[int, str]] = []
-    for t in MarkdownIt("commonmark").parse(text):
-        # Top-level block tokens carry a source line `map`; container openers
-        # (nesting=1) span the whole container, self-contained tokens (nesting=0)
-        # span themselves. Skip close tokens (nesting<0) and nested children
-        # (level>0) so each block contributes exactly one span.
-        if t.level == 0 and t.nesting >= 0 and t.map is not None:
-            s, e = t.map
-            chunks.append((s + 1, "\n".join(lines[s:e])))
-    return chunks
+    return [
+        (start + 1, "\n".join(lines[start:end]))
+        for start, end in _commonmark_blocks(text)
+    ]
 
 
 _LIST_PREFIX_RE = re.compile(
@@ -1784,14 +1887,35 @@ def parse_document(
     leading YAML frontmatter block is metadata rather than content and is skipped
     before segmentation (see :func:`_blank_frontmatter`, without which frontmatter
     is a counterexample to that agreement), and a chunk that is only markers
-    attaches to the previous content block."""
+    attaches to the previous content block.
+
+    One leading byte-order mark is no part of the document (SPEC.md §5.7): no
+    block's content holds it. A marker's ``column`` on line 1 does count it, since
+    that column indexes the caller's line."""
+    mark, text = _split_byte_order_mark(md)
+    return _in_caller_columns(_parse_document(text, mode, child_blocks), mark)
+
+
+def _in_caller_columns(blocks: list[Block], mark: str) -> list[Block]:
+    """``blocks`` with each line 1 marker's column counting the ``mark`` set aside."""
+    if mark:
+        for block in blocks:
+            for owner in (block, *block.children):
+                for marker in owner.markers:
+                    if marker.line == 1:
+                        marker.column += len(mark)
+    return blocks
+
+
+def _parse_document(md: str, mode: str, child_blocks: bool = False) -> list[Block]:
+    """:func:`parse_document` for text whose byte-order mark is already set aside."""
     text = _blank_frontmatter(md.replace("\r\n", "\n").replace("\r", "\n"))
     # SPEC.md §3.3: text inside a fenced code block is content. The rule is
     # computed once over the whole document and threaded, on the
     # :func:`_blank_frontmatter` precedent, because neither segmenter has a
     # concept of a fence and :func:`find_markers` is handed chunks. Blanking
     # preserves line numbers, so this mask indexes the caller's text too.
-    code = code_lines(text)
+    code = _code_lines(text)
     if mode == "commonmark":
         chunks = segment_commonmark(text)
     elif mode == "blank-line":
@@ -1931,7 +2055,7 @@ def _mask_markers(text: str) -> str:
     quoted evidence is reachable from outside it, so only a plain one is masked.
     §3.3 binds both: a marker-shaped string inside a fenced code block is content.
     """
-    code = code_lines(_blank_frontmatter(text))
+    code = _code_lines(_blank_frontmatter(text))
     out = list(text)
     for record in _scan_marker_records(text):
         if record.marker.malformed:
@@ -2018,32 +2142,17 @@ def _nonblank_runs(text: str) -> list[frozenset]:
 
 
 def _top_level_nodes(text: str) -> list[frozenset]:
-    """Top-level CommonMark block nodes, as sets of the content lines they cover.
+    """The §5.2 blocks, as sets of the content lines they cover: the top-level
+    CommonMark nodes, and each run of link reference definitions as one (v1.13).
 
     Parsed from the source rather than from the masked copy, so the node structure
     is the one a CommonMark reader sees; the marker lines are then taken out of
     each node's line set, and a node made only of marker text (a marker-only line
     is its own `html_block`) drops out entirely.
     """
-    from markdown_it import MarkdownIt  # lazy: optional extra, see SPEC.md §5.2
-
     content, _ = _content_lines(text)
-    spans: list[tuple[int, int]] = []
-    depth = 0
-    # The same configuration §5.2's segmenter uses. The `commonmark` preset
-    # already enables HTML blocks, which §5.4 needs and which passing `html`
-    # again would only appear to add.
-    for token in MarkdownIt("commonmark").parse(text):
-        if token.nesting == 1:
-            if depth == 0 and token.map:
-                spans.append(tuple(token.map))
-            depth += 1
-        elif token.nesting == -1:
-            depth -= 1
-        elif depth == 0 and token.map:
-            spans.append(tuple(token.map))
     nodes = []
-    for start, end in spans:
+    for start, end in _commonmark_blocks(text):
         covered = frozenset(i for i in range(start, end) if i in content)
         if covered:
             nodes.append(covered)
@@ -2062,19 +2171,29 @@ def in_agreement_subset(md: str) -> bool | None:
     likely to change what a document shows, while inside it the measurement is a
     better bet rather than a guarantee (§3.4).
     """
+    return _in_agreement_subset(_split_byte_order_mark(md)[1])
+
+
+def _in_agreement_subset(md: str) -> bool | None:
+    """:func:`in_agreement_subset` for text whose byte-order mark is already set aside."""
     import importlib.util
 
     if importlib.util.find_spec("markdown_it") is None:
         return None
     text = _blank_frontmatter(md.replace("\r\n", "\n").replace("\r", "\n"))
-    return sorted(_nonblank_runs(text)) == sorted(_top_level_nodes(text))
+    # By first line: frozensets order by inclusion, so a bare sort leaves two disjoint
+    # sets wherever they arrived.
+    return sorted(_nonblank_runs(text), key=min) == sorted(
+        _top_level_nodes(text), key=min
+    )
 
 
 def lint_document(
     md: str, mode: str = "blank-line", child_blocks: bool = False
 ) -> tuple[list[Block], list[Finding]]:
     """Well-formedness and intra-document invariants for a single file."""
-    blocks = parse_document(md, mode=mode, child_blocks=child_blocks)
+    mark, md = _split_byte_order_mark(md)
+    blocks = _parse_document(md, mode, child_blocks)
     findings: list[Finding] = []
     seen: dict[str, int] = {}
 
@@ -2082,7 +2201,7 @@ def lint_document(
     # ownership can reorder markers (row ownership beats an enclosing list item),
     # but it must not reorder MALFORMED or which duplicate occurrence is first.
     lexical_text = _blank_frontmatter(md.replace("\r\n", "\n").replace("\r", "\n"))
-    lexical_code = code_lines(lexical_text)
+    lexical_code = _code_lines(lexical_text)
     table_scan_lines: set[int] = set()
     _table_candidates(lexical_text, lexical_code, table_scan_lines)
     for record in _document_marker_records(md, lexical_text):
@@ -2201,20 +2320,20 @@ def lint_document(
     # question needs, so it SHOULD say when the two segmenters would draw
     # different block boundaries here. One-directional and therefore `info`: a
     # document outside the subset is one a §5.1 write is more likely to change
-    # (159 of 1397 measured, against 0 of 1020 inside it), while being inside is
+    # (159 of 1343 measured, against 0 of 1074 inside it), while being inside is
     # a better bet rather than a promise (§3.4). Silent when the parser is absent,
     # because then the tool is not one §13 is talking about.
-    if in_agreement_subset(md) is False:
+    if _in_agreement_subset(md) is False:
         findings.append(
             Finding(
                 "info",
                 "OUTSIDE_SUBSET",
                 "the two segmenters of §5 draw different block boundaries here "
                 "(§5.4); a §5.1 write is more likely to change what this document "
-                "shows, and §5.4 lists the three shapes and the fix",
+                "shows, and §5.4 lists the two shapes and the fix",
             )
         )
-    return blocks, findings
+    return _in_caller_columns(blocks, mark), findings
 
 
 def _id_index(blocks: list[Block]) -> dict[str, list[Block]]:
@@ -2330,8 +2449,9 @@ def _adoption_view(md: str, mode: str, ids: set[str]) -> tuple[
     content block shares the block's normalized body, and its stripped source. Carriers are built for ``ids`` alone and
     share their block's stripped source, so the cost stays linear in the
     document however many markers it holds or adopts."""
+    _, md = _split_byte_order_mark(md)
     text = _blank_frontmatter(md.replace("\r\n", "\n").replace("\r", "\n"))
-    code = code_lines(text)
+    code = _code_lines(text)
     chunks = (
         segment_commonmark(text) if mode == "commonmark" else segment_blank_line(text)
     )

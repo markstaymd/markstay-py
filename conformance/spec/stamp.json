@@ -419,6 +419,152 @@
         "text": "Quote `<!-- stay:demo -->` and `<!-- stay:demo -->` here.\n",
         "renamed": []
       }
+    },
+    {
+      "name": "stamp-behind-a-byte-order-mark-leaves-frontmatter-alone",
+      "note": "SPEC.md §5.7 (v1.13): a writer reads line 1 after the mark, so frontmatter behind it gets no marker, and the mark stays the first character of the output.",
+      "op": "stamp",
+      "input": "\ufeff---\ntitle: t\n---\n\nBody.\n",
+      "ids": [
+        "n0",
+        "n1",
+        "n2"
+      ],
+      "expected": {
+        "text": "\ufeff---\ntitle: t\n---\n\nBody.\n<!-- stay:n0 hash=sha256:521b25cc4586 -->\n",
+        "minted": [
+          {
+            "id": "n0",
+            "line": 5
+          }
+        ]
+      }
+    },
+    {
+      "name": "stamp-behind-a-byte-order-mark-refuses-yaml-with-a-blank-line",
+      "note": "SPEC.md §5.7 (v1.13): §5.3's write refusal reads line 1 after the mark too: the span behind it is still YAML to a frontmatter reader.",
+      "op": "stamp",
+      "input": "\ufeff---\ntitle: t\n\nstatus: s\n---\n\nBody.\n",
+      "ids": [
+        "n0",
+        "n1",
+        "n2"
+      ],
+      "expected": {
+        "text": "\ufeff---\ntitle: t\n\nstatus: s\n---\n\nBody.\n<!-- stay:n0 hash=sha256:521b25cc4586 -->\n",
+        "minted": [
+          {
+            "id": "n0",
+            "line": 7
+          }
+        ]
+      }
+    },
+    {
+      "name": "stamp-behind-a-byte-order-mark-reaches-the-body-after-a-fence-on-line-1",
+      "note": "SPEC.md §5.7 (v1.13): the fence behind the mark opens on line 1 and closes on line 3, so the fence and what follows it are both stamped. Hidden by the mark, its closing line would open a fence to the end of the document and nothing after it would be.",
+      "op": "stamp",
+      "input": "\ufeff```\ncode\n```\n\nBody.\n",
+      "ids": [
+        "n0",
+        "n1"
+      ],
+      "expected": {
+        "text": "\ufeff```\ncode\n```\n<!-- stay:n0 hash=sha256:4128f8620e69 -->\n\nBody.\n<!-- stay:n1 hash=sha256:521b25cc4586 -->\n",
+        "minted": [
+          {
+            "id": "n0",
+            "line": 3
+          },
+          {
+            "id": "n1",
+            "line": 5
+          }
+        ]
+      }
+    },
+    {
+      "name": "stamp-byte-order-mark-only-one-is-set-aside",
+      "note": "SPEC.md §5.7 (v1.13): a writer sets one mark aside, once. The second is text, so line 1 is no fence and both blocks are stamped, the first with a hash that covers the second mark.",
+      "op": "stamp",
+      "input": "\ufeff\ufeff```\nText.\n\nMore.\n",
+      "ids": [
+        "n0",
+        "n1"
+      ],
+      "expected": {
+        "text": "\ufeff\ufeff```\nText.\n<!-- stay:n0 hash=sha256:83843e2905c8 -->\n\nMore.\n<!-- stay:n1 hash=sha256:2e823667482a -->\n",
+        "minted": [
+          {
+            "id": "n0",
+            "line": 2
+          },
+          {
+            "id": "n1",
+            "line": 4
+          }
+        ]
+      }
+    },
+    {
+      "name": "restamp-keeps-a-byte-order-mark",
+      "note": "SPEC.md §5.7 (v1.13): the mark is in no hash and stays the first character of the output, and the marker on line 1 is rewritten where it stands.",
+      "op": "restamp",
+      "input": "\ufeffEdited. <!-- stay:a hash=sha256:000000000000 -->\n",
+      "expected": {
+        "text": "\ufeffEdited. <!-- stay:a hash=sha256:88a8630dbb6b -->\n",
+        "refreshed": [
+          "a"
+        ]
+      }
+    },
+    {
+      "name": "restamp-byte-order-mark-only-one-is-set-aside",
+      "note": "SPEC.md §5.7 (v1.13): the refreshed hash covers the second mark and not the first.",
+      "op": "restamp",
+      "input": "\ufeff\ufeff```\nText.\n<!-- stay:a hash=sha256:000000000000 -->\n",
+      "expected": {
+        "text": "\ufeff\ufeff```\nText.\n<!-- stay:a hash=sha256:83843e2905c8 -->\n",
+        "refreshed": [
+          "a"
+        ]
+      }
+    },
+    {
+      "name": "repair-keeps-a-byte-order-mark",
+      "note": "SPEC.md §5.7 (v1.13): the fence behind the mark opens on line 1, so the marker shown in it is content and is left alone, the later copy of the live id is renamed, and the mark stays the first character of the output.",
+      "op": "repair",
+      "input": "\ufeff```\n<!-- stay:a -->\n```\n\nOne.\n<!-- stay:a -->\n\nTwo.\n<!-- stay:a -->\n",
+      "ids": [
+        "n0"
+      ],
+      "expected": {
+        "text": "\ufeff```\n<!-- stay:a -->\n```\n\nOne.\n<!-- stay:a -->\n\nTwo.\n<!-- stay:n0 -->\n",
+        "renamed": [
+          {
+            "from": "a",
+            "to": "n0"
+          }
+        ]
+      }
+    },
+    {
+      "name": "repair-byte-order-mark-only-one-is-set-aside",
+      "note": "SPEC.md §5.7 (v1.13): the second mark is text, so line 1 is no fence, both markers are live and the second one is renamed.",
+      "op": "repair",
+      "input": "\ufeff\ufeff```\nText.\n<!-- stay:a -->\n\nMore.\n<!-- stay:a -->\n",
+      "ids": [
+        "n0"
+      ],
+      "expected": {
+        "text": "\ufeff\ufeff```\nText.\n<!-- stay:a -->\n\nMore.\n<!-- stay:n0 -->\n",
+        "renamed": [
+          {
+            "from": "a",
+            "to": "n0"
+          }
+        ]
+      }
     }
   ]
 }

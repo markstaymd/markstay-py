@@ -1685,10 +1685,10 @@
       "name": "inline-code-span-a-byte-order-mark-does-not-hide-a-block-opener",
       "doc": "﻿<pre>\n\n`<!-- stay:live -->`\n",
       "relation": "diverges",
-      "note": "pandoc strips a byte-order mark opening the document, so `<pre>` opens a block that runs across the blank line and the comment is live. §3.5 sets such a mark aside on the first line when it looks for an HTML block.",
+      "note": "pandoc strips a byte-order mark opening the document, so `<pre>` opens a block that runs across the blank line and the comment is live. §5.7 sets such a mark aside for the whole document, so §3.5's scan reads the first line without it.",
       "blocks": [
         {
-          "content": "﻿<pre>",
+          "content": "<pre>",
           "index": 0,
           "ids": [],
           "line": 1,
@@ -1701,6 +1701,162 @@
             "live"
           ],
           "line": 3,
+          "orphan": false
+        }
+      ]
+    },
+    {
+      "name": "byte-order-mark-before-frontmatter-is-metadata",
+      "doc": "\ufeff---\ntitle: t\n---\n\nBody.\n\n<!-- stay:b -->\n",
+      "note": "SPEC.md §5.7 (v1.13): one byte-order mark opening the document is set aside before §5.3 looks at line 1, so `---` behind it opens frontmatter and the metadata is no block.",
+      "blocks": [
+        {
+          "content": "Body.",
+          "index": 0,
+          "ids": [
+            "b"
+          ],
+          "line": 5,
+          "orphan": false
+        }
+      ]
+    },
+    {
+      "name": "byte-order-mark-before-crlf-frontmatter-is-metadata",
+      "doc": "\ufeff---\r\ntitle: t\r\n---\r\n\r\nBody.\r\n\r\n<!-- stay:b -->\r\n",
+      "note": "SPEC.md §5.7 (v1.13): the CRLF twin of the vector above. Line numbers are the same.",
+      "blocks": [
+        {
+          "content": "Body.",
+          "index": 0,
+          "ids": [
+            "b"
+          ],
+          "line": 5,
+          "orphan": false
+        }
+      ]
+    },
+    {
+      "name": "byte-order-mark-before-a-fence-on-line-1",
+      "doc": "\ufeff```html\n<!-- stay:shown -->\n```\n\n<!-- stay:f -->\n",
+      "note": "SPEC.md §5.7 (v1.13): the mark is set aside before §3.3's fence scan, so the fence opens on line 1, the marker inside it is content, and the closing line closes it rather than opening another.",
+      "blocks": [
+        {
+          "content": "```html\n<!-- stay:shown -->\n```",
+          "index": 0,
+          "ids": [
+            "f"
+          ],
+          "line": 1,
+          "orphan": false
+        }
+      ]
+    },
+    {
+      "name": "byte-order-mark-only-one-is-set-aside",
+      "doc": "\ufeff\ufeff```\nText.\n<!-- stay:live -->\n\nMore.\n",
+      "note": "SPEC.md §5.7 (v1.13): only one mark is set aside. The second is ordinary text, so line 1 is no fence and it stays in the block's content. An implementation that sets a mark aside in two places reads an unclosed fence here and loses the stay.",
+      "blocks": [
+        {
+          "content": "\ufeff```\nText.",
+          "index": 0,
+          "ids": [
+            "live"
+          ],
+          "line": 1,
+          "orphan": false
+        },
+        {
+          "content": "More.",
+          "index": 1,
+          "ids": [],
+          "line": 5,
+          "orphan": false
+        }
+      ]
+    },
+    {
+      "name": "byte-order-mark-alone-is-an-empty-document",
+      "doc": "\ufeff",
+      "note": "SPEC.md §5.7 (v1.13): a document holding only the mark is empty.",
+      "blocks": []
+    },
+    {
+      "name": "byte-order-mark-then-only-a-marker-is-an-orphan",
+      "doc": "\ufeff<!-- stay:o -->\n\nBody.\n",
+      "note": "SPEC.md §5.7 (v1.13): the mark is no content, so the marker after it has no block to bind to.",
+      "blocks": [
+        {
+          "content": "",
+          "index": -1,
+          "ids": [
+            "o"
+          ],
+          "line": 1,
+          "orphan": true
+        },
+        {
+          "content": "Body.",
+          "index": 0,
+          "ids": [],
+          "line": 3,
+          "orphan": false
+        }
+      ]
+    },
+    {
+      "name": "byte-order-mark-on-a-blank-first-line",
+      "doc": "\ufeff\n---\ntitle: t\n---\n\nBody.\n\n<!-- stay:b -->\n",
+      "relation": "diverges",
+      "note": "SPEC.md §5.7 (v1.13): line 1 is blank without the mark, and a `---` on line 2 opens no frontmatter (§5.3). The three lines are one blank-line block and, to a CommonMark parser, a thematic break and a setext heading.",
+      "blocks": [
+        {
+          "content": "---\ntitle: t\n---",
+          "index": 0,
+          "ids": [],
+          "line": 2,
+          "orphan": false
+        },
+        {
+          "content": "Body.",
+          "index": 1,
+          "ids": [
+            "b"
+          ],
+          "line": 6,
+          "orphan": false
+        }
+      ]
+    },
+    {
+      "name": "byte-order-mark-elsewhere-is-text",
+      "doc": "\ufeffFirst.\n\ufeffSecond, \ufeffhalf.\n<!-- stay:e -->\n",
+      "note": "SPEC.md §5.7 (v1.13): U+FEFF opening line 2, or inside a line, is ordinary text and is hashed with the body.",
+      "blocks": [
+        {
+          "content": "First.\n\ufeffSecond, \ufeffhalf.",
+          "index": 0,
+          "ids": [
+            "e"
+          ],
+          "line": 1,
+          "orphan": false
+        }
+      ]
+    },
+    {
+      "name": "byte-order-mark-quoted-marker-on-line-1",
+      "doc": "\ufeffSee `<!-- stay:shown -->` here.\n<!-- stay:q -->\n",
+      "note": "SPEC.md §5.7 (v1.13): §3.5 judges a quoted marker by its column, so on line 1 the span and the marker must both be measured after the mark, or both with it.",
+      "blocks": [
+        {
+          "content": "See `<!-- stay:shown -->` here.",
+          "index": 0,
+          "ids": [
+            "q"
+          ],
+          "line": 1,
           "orphan": false
         }
       ]

@@ -3,11 +3,11 @@
 [![PyPI](https://img.shields.io/pypi/v/markstay)](https://pypi.org/project/markstay/)
 [![Python versions](https://img.shields.io/pypi/pyversions/markstay)](https://pypi.org/project/markstay/)
 [![tests](https://img.shields.io/github/actions/workflow/status/markstaymd/markstay-py/test.yml?label=tests)](https://github.com/markstaymd/markstay-py/actions/workflows/test.yml)
-[![spec](https://img.shields.io/badge/spec-v1.12-blue)](https://markstay.org)
+[![spec](https://img.shields.io/badge/spec-v1.13-blue)](https://markstay.org)
 ![License](https://img.shields.io/pypi/l/markstay)
 
 The Python reference implementation of the [markstay spec](https://markstay.org)
-(v1.12). markstay is a source-level identity primitive for Markdown blocks: an id
+(v1.13). markstay is a source-level identity primitive for Markdown blocks: an id
 token that **stays** bound to its block across edits (marker `stay:`), so a
 reference to a block survives the document being rewritten, including by an LLM.
 
@@ -33,6 +33,24 @@ carrying both, and `Marker.column` is what the span half is judged by. The span
 scan stops wherever a renderer (CommonMark, markdown-it, MDX) could read the marker
 as a live comment, so a quote it cannot be sure of stays a marker rather than a stay
 being lost.
+
+**A leading byte-order mark is not part of the document (§5.7, v1.13).** One U+FEFF
+opening the text is set aside before fences, code spans, frontmatter, segmentation and
+hashing are read, so a document and the same document behind a mark have the same blocks,
+line numbers, hashes and findings. `stamp`, `restamp` and `repair_duplicates` keep it as
+the first character of what they return and never add one. Only one is set aside: a second,
+and a U+FEFF anywhere else, is ordinary text. Three contracts follow:
+
+- Every function that takes a document applies the rule itself, so pass the text with the
+  mark on. That includes `code_lines` and `fence_state`. Given a slice that starts with
+  U+FEFF, those two read it as a document and set it aside, though inside its document it
+  was text.
+- Columns index the text you passed. On line 1 of a marked document the spans of
+  `code_lines` count the mark, as `Marker.column` does from `find_markers` and from
+  `parse_document`.
+- `segment_blank_line` and `segment_commonmark` take text after the mark, LF-normalized and
+  with frontmatter blanked, and `find_markers` and `body_hash` read the string they are
+  given. To all four a leading U+FEFF is text.
 
 **Write safety (§3.4, v1.8).** Child markers are inserted only at carriers that
 pass the plain-text predicate. It scans the container's original source prefix
@@ -248,6 +266,9 @@ markstay resolve --before OLD.md NEW.md --show-candidates  # show ambiguous cont
 markstay resolve --before OLD.md NEW.md --json  # versioned structured diagnostics
 markstay check-staged [FILE...]       # the same diff against the staged commit
 markstay check-worktree [FILE...]     # check files on disk before the next commit
+markstay history FILE ID              # one stay's text, commit by commit, from git
+markstay history FILE ID --since TEXT # what changed since TEXT first appeared there
+markstay history FILE ID --from HASH [--to HASH]  # what changed between two versions
 markstay stamp   FILE... [-w]         # mint ids for unmarked blocks (§6)
 markstay restamp FILE... [-w]         # refresh hashes that drifted (§8)
 markstay repair  FILE... [-w]         # mint fresh ids for duplicate ids (§7)
@@ -281,6 +302,47 @@ detached reports its strongest contest. A child blocked by an unresolved parent
 carries that parent resolution in `blocked_by`; a surviving child marker still
 resolves independently.
 
+### What changed under one stay
+
+A marker keeps one hash, so a document cannot say what its blocks used to be. Git can,
+and `markstay history` reads it back by id:
+
+```console
+$ markstay history PLAN.md Kq3vT9aB --since "Approved (Kim, 2026-01-02)"
+PLAN.md  stay:Kq3vT9aB
+
+d6f056193056  01aa4fa7e    2026-01-02  -1 +6 words
+4246c9d70f4e  e326eb5fb    2026-01-09  -1 +1 words
+
+== in the commit that added it (ab43f4a3cba5 to d6f056193056)
+Owner [-Ann-]{+Bob+}, due May. {+Approved (Kim, 2026-01-02).+}
+
+== since then (d6f056193056 to 4246c9d70f4e)
+Owner Bob, due [-May-]{+June+}. Approved (Kim, 2026-01-02).
+```
+
+`--since` takes words as they were first written and finds the version they arrived in,
+so nothing has to be recorded beforehand. The commit that added them is shown apart,
+because it often edits the rest of the block too. `--from` and `--to` take hashes from
+the list, shortened if you like. Blocks, list items and table rows all work, and most
+lists need `--commonmark`.
+
+It follows the id, not the file: a rename, a move to another file, and a copy that is
+later removed are one history. Whatever it cannot read is a line of its own (an id used
+twice, a marker on nothing the segmenter can address, a stretch where the id was gone),
+and a version after such a stretch says so. It flags a step where most of the text was
+replaced, since that is a heavy rewrite or a marker that ended up on other text.
+
+It writes nothing, and it does not judge: it shows what changed, not whether an approval
+still stands. It exits 0 when it has an answer and 2 when it has none. Limits:
+
+- History is read along the first parent. A side branch's edits show as one step, at the
+  merge, and a file that held the id only on a side branch is not found.
+- A version edited again before it was committed, squashed away, or older than a shallow
+  clone is not in git, so it is not here either.
+- An item nested inside another has no address of its own (§5.5). Its edits show under
+  the item that holds it.
+
 `lint` exits non-zero when any error-level finding is reported, so it gates a
 commit hook or an agent's post-edit step. The write verbs print the result to
 stdout by default; `-w`/`--write` edits files in place.
@@ -294,7 +356,7 @@ and finds each document's baseline itself, which is what a hook actually wants.
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/markstaymd/markstay-py
-    rev: v0.16.2
+    rev: v0.17.0
     hooks:
       - id: markstay                  # or markstay-collections, to include table
                                       # rows and list bullets
@@ -346,9 +408,9 @@ reported as a move rather than a loss, so reorganising documents does not block.
 ## The conformance corpus (the actual deliverable)
 
 The corpus under [`conformance/`](conformance) is shared with the JavaScript
-reference. **591 core vectors** across two tiers, plus two optional profiles
+reference. **614 core vectors** across two tiers, plus two optional profiles
 this package advertises (34 `rows` and 9 `items` vectors), so its own runner
-reports **634**. The `check`
+reports **657**. The `check`
 category supplies 20 commit-shaped cases with paths, statuses, before/after text,
 expected baseline pairings, findings, move/deletion/tracking-departure notes, and
 scope behavior.
@@ -360,9 +422,9 @@ scope behavior.
 - **`rows/`** , the optional profiles: `rows` (SPEC.md §5.6 table-row identity)
   and `items` (SPEC.md §5.5 list-item recovery, §9.2 tier 0, and the §5.3 write refusal per
   item). §16 keeps child segmentation optional, so a conforming runner MAY
-  decline them; the JavaScript and Rust references do, and run the 591 core
+  decline them; the JavaScript and Rust references do, and run the 614 core
   vectors alone. This package implements §5.5 and §5.6, so it advertises both
-  and runs all 634.
+  and runs all 657.
   A runner that meets a profile it has never heard of fails rather than skipping
   it, which is what stops a new category going missing quietly.
 

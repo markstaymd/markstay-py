@@ -1,0 +1,364 @@
+{
+  "category": "tree-parse",
+  "tier": "tree",
+  "note": "CommonMark-tree (SPEC.md §5.2) segmentation vectors. This tier binds every tool with a §5.2 segmenter: the remark adapter's suite (impl/remark-stay) and both Python suites (linter/test_lint.py and impl/py), which run it through the CommonMark mode. The core runners (run_py.py, the packaged Python corpus runner, impl/js, impl/rs) never read it, because the §5.2 cases below deliberately differ from blank-line segmentation. Each vector pins BOTH segmenters and their relationship: `treeBlocks` is the §5.2 output, `stringBlocks` is the blank-line (§5.1) output, and `relation` is whether they diverge or agree. Block shape mirrors the shared `parse` category.",
+  "vectors": [
+    {
+      "name": "loose-list-one-block",
+      "doc": "- a\n\n- b\n\n<!-- stay:list -->\n",
+      "relation": "diverges",
+      "note": "§5.2 win: the tree binds the marker to the whole loose list (one `list` node, §5.1). The blank-line baseline splits the loose list per item on the internal blank line and binds the marker to only the last item.",
+      "treeBlocks": [
+        { "content": "- a\n\n- b", "index": 0, "ids": ["list"], "line": 1, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "- a", "index": 0, "ids": [], "line": 1, "orphan": false },
+        { "content": "- b", "index": 1, "ids": ["list"], "line": 3, "orphan": false }
+      ]
+    },
+    {
+      "name": "blank-line-fence-one-block",
+      "doc": "```\ncode line 1\n\ncode line 2\n```\n<!-- stay:fence -->\n",
+      "relation": "diverges",
+      "note": "§5.2 win: the tree keeps the fenced code block whole (one `code` node) despite the internal blank line, so a single stay reliably identifies the fence. The blank-line baseline splits the fence at the internal blank line into two blocks and binds the marker to only the second half.",
+      "treeBlocks": [
+        { "content": "```\ncode line 1\n\ncode line 2\n```", "index": 0, "ids": ["fence"], "line": 1, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "```\ncode line 1", "index": 0, "ids": [], "line": 1, "orphan": false },
+        { "content": "code line 2\n```", "index": 1, "ids": ["fence"], "line": 4, "orphan": false }
+      ]
+    },
+    {
+      "name": "marker-in-fence-ignored",
+      "doc": "```\n<!-- stay:x -->\n```\n",
+      "relation": "agrees",
+      "note": "The two segmenters agree since SPEC.md §3.3 (v1.5): text inside a fenced code block is content, so a marker-shaped comment there identifies no block and stays in the hashed body. The tree reached that answer for free (the comment is part of the `code` node's literal value, not a separate `html` node); the string core now reaches it from a line-based fence mask applied before segmentation. Until v1.5 this was the tier's intended divergence, with the baseline raw-scanning `stay:x` as a marker and stripping it out of the body. Its sibling `marker-in-inline-code-ignored` agrees for the same reason since §3.5 (v1.12), which covers a closed inline code span.",
+      "treeBlocks": [
+        { "content": "```\n<!-- stay:x -->\n```", "index": 0, "ids": [], "line": 1, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "```\n<!-- stay:x -->\n```", "index": 0, "ids": [], "line": 1, "orphan": false }
+      ]
+    },
+    {
+      "name": "marker-in-inline-code-ignored",
+      "doc": "Use `<!-- stay:x -->` here.\n",
+      "relation": "agrees",
+      "note": "The two segmenters agree since SPEC.md §3.5 (v1.12): a marker-shaped string that opens inside a closed inline code span is content, so it identifies no block and stays in the hashed body. The tree reaches that answer from the `inlineCode` node, whose literal value holds the comment; the string core reaches it from a line scan that pairs backtick runs. Until v1.12 this was the tier's intended divergence, with the baseline raw-scanning `stay:x` as a marker and stripping it out of the body, as `marker-in-fence-ignored` was until v1.5. The scan stops wherever CommonMark could still read the comment as live, so a span the scan declines (one followed by `{=html}`, one holding a `|`, one a stop leaves unscanned) still diverges; those cases are the shared `parse` vectors marked `diverges`.",
+      "treeBlocks": [
+        { "content": "Use `<!-- stay:x -->` here.", "index": 0, "ids": [], "line": 1, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "Use `<!-- stay:x -->` here.", "index": 0, "ids": [], "line": 1, "orphan": false }
+      ]
+    },
+    {
+      "name": "blockquote-internal-blank-agrees",
+      "doc": "> line 1\n>\n> line 2\n\n<!-- stay:bq -->\n",
+      "relation": "agrees",
+      "note": "Conformance fact, not a §5.2 lift: SPEC.md §5.2 lists loose lists and blank-line fences as the constructs the tree lifts; a blockquote's internal `>`-prefixed line is NOT a blank line (it is non-empty), so the blank-line baseline already keeps the quote as one block. The two segmenters agree here, which confirms §5.2 only ADDS attachment for loose lists and fences.",
+      "treeBlocks": [
+        { "content": "> line 1\n>\n> line 2", "index": 0, "ids": ["bq"], "line": 1, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "> line 1\n>\n> line 2", "index": 0, "ids": ["bq"], "line": 1, "orphan": false }
+      ]
+    },
+    {
+      "name": "frontmatter-skipped-agrees",
+      "doc": "---\nstatus: active\nowner: ada\n---\n\n# Heading\n\nBody para.\n",
+      "relation": "agrees",
+      "note": "Leading YAML frontmatter is document metadata, not a block (SPEC.md §5), and BOTH segmenters skip it. Before that rule this document was the counterexample to §5's agreement claim: it has no lists and no fences, yet blank-line read the fenced span as one block while CommonMark read the closing `---` as a setext underline and turned the metadata into an H2. The tree adapter reaches the same answer from source offsets rather than by blanking the source, so it agrees whether or not `remark-frontmatter` is loaded.",
+      "treeBlocks": [
+        { "content": "# Heading", "index": 0, "ids": [], "line": 6, "orphan": false },
+        { "content": "Body para.", "index": 1, "ids": [], "line": 8, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "# Heading", "index": 0, "ids": [], "line": 6, "orphan": false },
+        { "content": "Body para.", "index": 1, "ids": [], "line": 8, "orphan": false }
+      ]
+    },
+    {
+      "name": "frontmatter-dots-closer-straddle-agrees",
+      "doc": "---\ntitle: t\n...\nBody.\n",
+      "relation": "agrees",
+      "note": "The straddle case, and the reason the tree adapter clamps rather than drops. `...` is a legal YAML end marker but not a setext underline, so with no blank line after it CommonMark parses lines 2-4 as ONE paragraph that begins inside the frontmatter and ends outside it. The string core blanks lines 1-3 and is left with `Body.`; an adapter that dropped the whole straddling node would silently destroy `Body.`, so it keeps the half after the closing fence.",
+      "treeBlocks": [
+        { "content": "Body.", "index": 0, "ids": [], "line": 4, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "Body.", "index": 0, "ids": [], "line": 4, "orphan": false }
+      ]
+    },
+    {
+      "name": "frontmatter-marker-after-fence-is-an-orphan-agrees",
+      "doc": "---\nkey: v\n---\n<!-- stay:x -->\n\nBody.\n",
+      "relation": "agrees",
+      "note": "The visible consequence for a document stamped before frontmatter was excluded: the marker it carries has no block to attach to, so both segmenters report it as an orphan rather than silently rebinding it to the next block. Failing loudly is the point; the fix is to delete that one marker.",
+      "treeBlocks": [
+        { "content": "", "index": -1, "ids": ["x"], "line": 4, "orphan": true },
+        { "content": "Body.", "index": 0, "ids": [], "line": 6, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "", "index": -1, "ids": ["x"], "line": 4, "orphan": true },
+        { "content": "Body.", "index": 0, "ids": [], "line": 6, "orphan": false }
+      ]
+    },
+    {
+      "name": "leading-thematic-break-not-frontmatter-agrees",
+      "doc": "---\n\nIntro paragraph.\n\n---\n\nBody.\n",
+      "relation": "agrees",
+      "note": "The guard that keeps the frontmatter rule from eating content: a blank line in the payload means the opening `---` is an ordinary thematic break, not a fence. A first-closing-fence rule with no payload check reads lines 1-5 as frontmatter and silently discards `Intro paragraph.` in both segmenters.",
+      "treeBlocks": [
+        { "content": "---", "index": 0, "ids": [], "line": 1, "orphan": false },
+        { "content": "Intro paragraph.", "index": 1, "ids": [], "line": 3, "orphan": false },
+        { "content": "---", "index": 2, "ids": [], "line": 5, "orphan": false },
+        { "content": "Body.", "index": 3, "ids": [], "line": 7, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "---", "index": 0, "ids": [], "line": 1, "orphan": false },
+        { "content": "Intro paragraph.", "index": 1, "ids": [], "line": 3, "orphan": false },
+        { "content": "---", "index": 2, "ids": [], "line": 5, "orphan": false },
+        { "content": "Body.", "index": 3, "ids": [], "line": 7, "orphan": false }
+      ]
+    },
+    {
+      "name": "setext-heading-under-leading-break-diverges",
+      "doc": "---\nTitle\n---\n\nBody.\n",
+      "relation": "diverges",
+      "note": "The other guard: `Title` is not YAML, so the span is a thematic break followed by a setext H2 rather than frontmatter, and neither segmenter skips it. They then disagree for the ordinary §5-vs-§5.2 reason (blank-line joins the three consecutive non-blank lines into one chunk, while the tree separates the break from the heading it underlines). A pre-existing divergence outside §5's tight-list fence-free subset, not a frontmatter effect.",
+      "treeBlocks": [
+        { "content": "---", "index": 0, "ids": [], "line": 1, "orphan": false },
+        { "content": "Title\n---", "index": 1, "ids": [], "line": 2, "orphan": false },
+        { "content": "Body.", "index": 2, "ids": [], "line": 5, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "---\nTitle\n---", "index": 0, "ids": [], "line": 1, "orphan": false },
+        { "content": "Body.", "index": 1, "ids": [], "line": 5, "orphan": false }
+      ]
+    },
+    {
+      "name": "table-glued-to-a-paragraph-is-one-block-agrees",
+      "doc": "Crates by fruit.\n| fruit | crates |\n|---|---|\n| apples | 3 |\n<!-- stay:t -->\n",
+      "relation": "agrees",
+      "note": "SPEC.md §5.6: a GFM table node does not change which §5 block is selected, and an extension AST maps the table back to the block the chosen §5 profile gives. CommonMark has no tables, so the prose line and the table under it are one paragraph node and one blank-line run, and the marker binds to both. A parser with GFM tables on (Comrak's `table`, `remark-gfm`) splits them into a paragraph and a table; a tool that segments on that split binds the marker to the table alone and leaves the prose line unstamped.",
+      "treeBlocks": [
+        { "content": "Crates by fruit.\n| fruit | crates |\n|---|---|\n| apples | 3 |", "index": 0, "ids": ["t"], "line": 1, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "Crates by fruit.\n| fruit | crates |\n|---|---|\n| apples | 3 |", "index": 0, "ids": ["t"], "line": 1, "orphan": false }
+      ]
+    },
+    {
+      "name": "byte-order-mark-keeps-every-stay-agrees",
+      "doc": "\ufeffProse one.\n\n<!-- stay:s1 -->\n\nProse two.\n\n<!-- stay:s2 -->\n",
+      "relation": "agrees",
+      "note": "One leading U+FEFF is not part of the document (SPEC.md §5.7, v1.13), so the first block does not hold it under either segmenter. micromark drops it before parsing and counts offsets from after it, so a tree adapter that slices the original source with those offsets is one character early throughout: it cuts each block's last character and recognizes no marker, with no finding to say so.",
+      "treeBlocks": [
+        { "content": "Prose one.", "index": 0, "ids": ["s1"], "line": 1, "orphan": false },
+        { "content": "Prose two.", "index": 1, "ids": ["s2"], "line": 5, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "Prose one.", "index": 0, "ids": ["s1"], "line": 1, "orphan": false },
+        { "content": "Prose two.", "index": 1, "ids": ["s2"], "line": 5, "orphan": false }
+      ]
+    },
+    {
+      "name": "definition-single-is-a-block-agrees",
+      "doc": "Prose.\n\n[a]: /u\n<!-- stay:d -->\n",
+      "relation": "agrees",
+      "note": "SPEC.md §5.2 (v1.13): a link reference definition is content, and a run of one is a block. A CommonMark parser may emit no node for it, and a tool that reads nodes alone then binds the marker to `Prose.`, the block above.",
+      "treeBlocks": [
+        { "content": "Prose.", "index": 0, "ids": [], "line": 1, "orphan": false },
+        { "content": "[a]: /u", "index": 1, "ids": ["d"], "line": 3, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "Prose.", "index": 0, "ids": [], "line": 1, "orphan": false },
+        { "content": "[a]: /u", "index": 1, "ids": ["d"], "line": 3, "orphan": false }
+      ]
+    },
+    {
+      "name": "definition-run-of-two-is-one-block-agrees",
+      "doc": "[a]: /u\n[b]: /v\n\n<!-- stay:d -->\n",
+      "relation": "agrees",
+      "note": "SPEC.md §5.2 (v1.13): definitions on consecutive lines are one run, and a run is one block. A tool whose parser gives each definition its own node binds the marker to `[b]: /v` alone; one whose parser gives none reports an orphan.",
+      "treeBlocks": [
+        { "content": "[a]: /u\n[b]: /v", "index": 0, "ids": ["d"], "line": 1, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "[a]: /u\n[b]: /v", "index": 0, "ids": ["d"], "line": 1, "orphan": false }
+      ]
+    },
+    {
+      "name": "definition-run-continues-across-a-marker-agrees",
+      "doc": "[a]: /u\n<!-- stay:d -->\n[b]: /v\n",
+      "relation": "agrees",
+      "note": "SPEC.md §5.2 (v1.13): a non-blank line holding nothing but marker text does not end a run, and a marker inside a run binds to all of it. The blank-line baseline reads the same block, so the hash is the same under both segmenters. The cost is that a definition appended under an existing marker widens what the stay names, which is reported as drift.",
+      "treeBlocks": [
+        { "content": "[a]: /u\n\n[b]: /v", "index": 0, "ids": ["d"], "line": 1, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "[a]: /u\n\n[b]: /v", "index": 0, "ids": ["d"], "line": 1, "orphan": false }
+      ]
+    },
+    {
+      "name": "definition-run-continues-across-a-two-line-marker-agrees",
+      "doc": "[a]: /u\n<!-- stay:d note=\"one\ntwo\" -->\n[b]: /v\n",
+      "relation": "agrees",
+      "note": "SPEC.md §5.2 (v1.13): a marker may hold a line ending inside a quoted value (§4), and every line it covers is a line of marker text, so the run continues.",
+      "treeBlocks": [
+        { "content": "[a]: /u\n\n[b]: /v", "index": 0, "ids": ["d"], "line": 1, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "[a]: /u\n\n[b]: /v", "index": 0, "ids": ["d"], "line": 1, "orphan": false }
+      ]
+    },
+    {
+      "name": "definition-run-ends-at-a-blank-line-inside-a-marker-diverges",
+      "doc": "[a]: /u\n<!-- stay:d note=\"one\n\ntwo\" -->\n[b]: /v\n",
+      "relation": "diverges",
+      "note": "SPEC.md §5.2 (v1.13): a blank line ends a run even inside a marker's quoted value, so these are two runs and the marker, which opens under the first, binds to it. The blank-line baseline splits at the same place and gives the second block the same body, but starts it on line 4, where the rest of the marker is, and the tree starts it on line 5.",
+      "treeBlocks": [
+        { "content": "[a]: /u", "index": 0, "ids": ["d"], "line": 1, "orphan": false },
+        { "content": "[b]: /v", "index": 1, "ids": [], "line": 5, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "[a]: /u", "index": 0, "ids": ["d"], "line": 1, "orphan": false },
+        { "content": "[b]: /v", "index": 1, "ids": [], "line": 4, "orphan": false }
+      ]
+    },
+    {
+      "name": "definition-run-ends-at-a-comment-that-is-not-a-marker-diverges",
+      "doc": "[a]: /u\n<!-- note -->\n[b]: /v\n<!-- stay:d -->\n",
+      "relation": "diverges",
+      "note": "SPEC.md §5.2 (v1.13): a comment that is not a marker is a block of its own and ends the run. The blank-line baseline has no boundary there and reads one block.",
+      "treeBlocks": [
+        { "content": "[a]: /u", "index": 0, "ids": [], "line": 1, "orphan": false },
+        { "content": "<!-- note -->", "index": 1, "ids": [], "line": 2, "orphan": false },
+        { "content": "[b]: /v", "index": 2, "ids": ["d"], "line": 3, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "[a]: /u\n<!-- note -->\n[b]: /v", "index": 0, "ids": ["d"], "line": 1, "orphan": false }
+      ]
+    },
+    {
+      "name": "definition-glued-to-a-paragraph-below-diverges",
+      "doc": "[a]: /u\nProse.\n<!-- stay:p -->\n",
+      "relation": "diverges",
+      "note": "SPEC.md §5.2 (v1.13): a definition with a paragraph directly under it is two blocks. The blank-line baseline reads one, so this is §5.4's first case, a block boundary with no blank line at it.",
+      "treeBlocks": [
+        { "content": "[a]: /u", "index": 0, "ids": [], "line": 1, "orphan": false },
+        { "content": "Prose.", "index": 1, "ids": ["p"], "line": 2, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "[a]: /u\nProse.", "index": 0, "ids": ["p"], "line": 1, "orphan": false }
+      ]
+    },
+    {
+      "name": "definition-glued-above-a-setext-heading-diverges",
+      "doc": "[a]: /u\nTitle\n---\n<!-- stay:h -->\n",
+      "relation": "diverges",
+      "note": "SPEC.md §5.2 (v1.13): the definition is one block and the heading under it is another, which starts on line 2 and is hashed without line 1. A parser that reads both out of one paragraph may give the heading the paragraph's position, from line 1, and a tool that slices the source by it puts the definition in two blocks.",
+      "treeBlocks": [
+        { "content": "[a]: /u", "index": 0, "ids": [], "line": 1, "orphan": false },
+        { "content": "Title\n---", "index": 1, "ids": ["h"], "line": 2, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "[a]: /u\nTitle\n---", "index": 0, "ids": ["h"], "line": 1, "orphan": false }
+      ]
+    },
+    {
+      "name": "definition-glued-under-a-heading-diverges",
+      "doc": "# H\n[a]: /u\n<!-- stay:d -->\n",
+      "relation": "diverges",
+      "note": "SPEC.md §5.2 (v1.13): a definition directly under a heading is its own block and takes the marker below it. A tool that reads nodes alone binds the marker to the heading.",
+      "treeBlocks": [
+        { "content": "# H", "index": 0, "ids": [], "line": 1, "orphan": false },
+        { "content": "[a]: /u", "index": 1, "ids": ["d"], "line": 2, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "# H\n[a]: /u", "index": 0, "ids": ["d"], "line": 1, "orphan": false }
+      ]
+    },
+    {
+      "name": "definition-runs-with-a-blank-line-between-are-two-agrees",
+      "doc": "[a]: /u\n<!-- stay:one -->\n\n[b]: /v\n<!-- stay:two -->\n",
+      "relation": "agrees",
+      "note": "SPEC.md §5.2 (v1.13): a blank line ends a run, so each of these definitions is a block with its own stay.",
+      "treeBlocks": [
+        { "content": "[a]: /u", "index": 0, "ids": ["one"], "line": 1, "orphan": false },
+        { "content": "[b]: /v", "index": 1, "ids": ["two"], "line": 4, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "[a]: /u", "index": 0, "ids": ["one"], "line": 1, "orphan": false },
+        { "content": "[b]: /v", "index": 1, "ids": ["two"], "line": 4, "orphan": false }
+      ]
+    },
+    {
+      "name": "definition-inside-a-quote-belongs-to-the-quote-diverges",
+      "doc": "[a]: /u\n> [b]: /v\n<!-- stay:q -->\n",
+      "relation": "diverges",
+      "note": "SPEC.md §5.2 (v1.13): a definition inside a blockquote belongs to the quote, so it is no part of the run directly above it. A tool that takes every definition its parser recorded reads lines 1 and 2 as one run.",
+      "treeBlocks": [
+        { "content": "[a]: /u", "index": 0, "ids": [], "line": 1, "orphan": false },
+        { "content": "> [b]: /v", "index": 1, "ids": ["q"], "line": 2, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "[a]: /u\n> [b]: /v", "index": 0, "ids": ["q"], "line": 1, "orphan": false }
+      ]
+    },
+    {
+      "name": "definition-inside-a-list-belongs-to-the-list-diverges",
+      "doc": "[a]: /u\n\n- Item.\n\n  [b]: /v\n\n<!-- stay:l -->\n",
+      "relation": "diverges",
+      "note": "SPEC.md §5.2 (v1.13): a definition inside a list belongs to the list, which is one block and not a list with a run inside it. The blank-line baseline splits the list at its own blank line, as it splits any loose list.",
+      "treeBlocks": [
+        { "content": "[a]: /u", "index": 0, "ids": [], "line": 1, "orphan": false },
+        { "content": "- Item.\n\n  [b]: /v", "index": 1, "ids": ["l"], "line": 3, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "[a]: /u", "index": 0, "ids": [], "line": 1, "orphan": false },
+        { "content": "- Item.", "index": 1, "ids": [], "line": 3, "orphan": false },
+        { "content": "[b]: /v", "index": 2, "ids": ["l"], "line": 5, "orphan": false }
+      ]
+    },
+    {
+      "name": "definition-with-a-repeated-label-is-in-the-run-agrees",
+      "doc": "[a]: /u\n[a]: /v\n[b]: /w\n\n<!-- stay:d -->\n",
+      "relation": "agrees",
+      "note": "SPEC.md §5.2 (v1.13): a definition whose label an earlier one already took defines nothing and is still a definition. A tool that reads its parser's table of labels sees none on line 2, and a hole there splits the run.",
+      "treeBlocks": [
+        { "content": "[a]: /u\n[a]: /v\n[b]: /w", "index": 0, "ids": ["d"], "line": 1, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "[a]: /u\n[a]: /v\n[b]: /w", "index": 0, "ids": ["d"], "line": 1, "orphan": false }
+      ]
+    },
+    {
+      "name": "definition-with-a-title-on-the-next-line-agrees",
+      "doc": "[a]: /u\n'A title'\n[b]: /v\n\n<!-- stay:d -->\n",
+      "relation": "agrees",
+      "note": "SPEC.md §5.2 (v1.13): a definition runs to the last line of its title, so the next one starts on the line after it ends.",
+      "treeBlocks": [
+        { "content": "[a]: /u\n'A title'\n[b]: /v", "index": 0, "ids": ["d"], "line": 1, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "[a]: /u\n'A title'\n[b]: /v", "index": 0, "ids": ["d"], "line": 1, "orphan": false }
+      ]
+    },
+    {
+      "name": "definition-line-with-a-marker-on-it-is-a-paragraph-diverges",
+      "doc": "[a]: /u\n[b]: /v <!-- stay:x -->\n",
+      "relation": "diverges",
+      "note": "A marker after a definition on its own line destroys it: `[b]: /v` is followed by text that is not a title, so CommonMark reads line 2 as a paragraph, `[b]` stops resolving, and the run above ends. Writers put a block marker on a line of its own, so this pins what a reader finds and is nothing a writer makes.",
+      "treeBlocks": [
+        { "content": "[a]: /u", "index": 0, "ids": [], "line": 1, "orphan": false },
+        { "content": "[b]: /v", "index": 1, "ids": ["x"], "line": 2, "orphan": false }
+      ],
+      "stringBlocks": [
+        { "content": "[a]: /u\n[b]: /v", "index": 0, "ids": ["x"], "line": 1, "orphan": false }
+      ]
+    }
+  ]
+}
